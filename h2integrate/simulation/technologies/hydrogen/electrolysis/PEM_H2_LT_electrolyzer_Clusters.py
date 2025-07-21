@@ -927,6 +927,7 @@ class PEM_H2_Clusters:
         V_init = self.cell_design(self.T_C, current_signal)
         V_cell_deg, deg_signal = self.full_degradation(V_init)
 
+        t_eod_existance_based, t_eod_operation_based
         time_until_replacement, stack_life = self.calc_stack_replacement_info(deg_signal)
         annual_performance = self.make_yearly_performance_dict(
             power_per_stack, deg_signal, V_init, current_signal[0], grid_connected=True

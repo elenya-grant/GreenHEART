@@ -1,5 +1,5 @@
 from attrs import field, define
-
+from typing import Optional
 from h2integrate.core.utilities import BaseConfig, merge_shared_inputs
 from h2integrate.core.validators import gt_zero, contains
 from h2integrate.tools.eco.utilities import ceildiv
@@ -36,7 +36,8 @@ class ECOElectrolyzerPerformanceModelConfig(BaseConfig):
     """
 
     sizing: dict = field()
-    rating: float = field(validator=gt_zero)
+    # rating: float = field(validator=gt_zero)
+    n_clusters: int = field(validator=gt_zero)
     location: str = field(validator=contains(["onshore", "offshore"]))
     cluster_rating_MW: float = field(validator=gt_zero)
     pem_control_type: str = field(validator=contains(["basic"]))
@@ -45,6 +46,9 @@ class ECOElectrolyzerPerformanceModelConfig(BaseConfig):
     include_degradation_penalty: bool = field()
     turndown_ratio: float = field(validator=gt_zero)
     electrolyzer_capex: int = field()
+    # water_usage_gal_pr_kg: float = field(default = None)
+    # curve_coeff: list[float] = field(default = None)
+    
 
 
 class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
@@ -59,7 +63,12 @@ class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
             merge_shared_inputs(self.options["tech_config"]["model_inputs"], "performance"),
             strict=False,
         )
-        self.add_output("efficiency", val=0.0, desc="Average efficiency of the electrolyzer")
+        self.add_output("efficiency", val=0.0, desc="Average efficiency of the electrolyzer in %-HHV")
+        self.add_output("lifetime_efficiency", val=0.0, shape = self.options["plant_config"]["plant"]["plant_life"], units="kW*h/kg", desc="Average efficiency of the electrolyzer in kWh/kg")
+        self.add_output("lifetime_production", val=0.0, shape = self.options["plant_config"]["plant"]["plant_life"], units="kg/year", desc="Annual hydrogen production per year of operation")
+        self.add_output("lifetime_utilization", val=0.0, shape = self.options["plant_config"]["plant"]["plant_life"], units=None, desc="Capacity factor per year of operation")
+        # self.add_output("water_consumption_rate", val=0.0, units="gal/kg", desc="Water consumption rate")
+
         self.add_output(
             "rated_h2_production_kg_pr_hr",
             val=0.0,
@@ -67,16 +76,28 @@ class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
             desc="Rated hydrogen production of system in kg/hour",
         )
 
-        self.add_input(
+        self.add_output(
             "electrolyzer_size_mw",
-            val=self.config.rating,
+            val=0.0,
+            units="MW",
+            desc="Size of the electrolyzer in MW",
+        )
+        self.add_input(
+            "n_clusters",
+            val=int(self.config.n_clusters),
+            units="unitless",
+            desc="Size of the electrolyzer in MW",
+        )
+        self.add_input(
+            "cluster_size_MW",
+            val=self.config.cluster_rating_MW,
             units="MW",
             desc="Size of the electrolyzer in MW",
         )
 
     def compute(self, inputs, outputs):
         plant_life = self.options["plant_config"]["plant"]["plant_life"]
-        electrolyzer_size_mw = inputs["electrolyzer_size_mw"]
+        electrolyzer_size_mw = inputs["cluster_size_MW"]*inputs["n_clusters"]
         electrolyzer_capex_kw = self.config.electrolyzer_capex
 
         # # IF GRID CONNECTED
@@ -101,7 +122,7 @@ class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
         grid_connection_scenario = "off-grid"
         energy_to_electrolyzer_kw = inputs["electricity_in"]
 
-        n_pem_clusters = int(ceildiv(electrolyzer_size_mw, self.config.cluster_rating_MW))
+        # n_pem_clusters = int(ceildiv(electrolyzer_size_mw, self.config.cluster_rating_MW))
 
         ## run using greensteel model
         pem_param_dict = {
@@ -110,12 +131,16 @@ class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
             "include_degradation_penalty": self.config.include_degradation_penalty,
             "turndown_ratio": self.config.turndown_ratio,
         }
+        # if self.config.water_usage_gal_pr_kg is not None:
+        #     pem_param_dict.update({"water_usage_gal_pr_kg":self.config.water_usage_gal_pr_kg})
+        # if self.config.curve_coeff is not None:
+        #     pem_param_dict.update({"curve_coeff":self.config.curve_coeff})
 
         H2_Results, h2_ts, h2_tot, power_to_electrolyzer_kw = run_h2_PEM(
             electrical_generation_timeseries=energy_to_electrolyzer_kw,
             electrolyzer_size=electrolyzer_size_mw,
             useful_life=plant_life,
-            n_pem_clusters=n_pem_clusters,
+            n_pem_clusters=int(inputs["n_clusters"]),
             pem_control_type=self.config.pem_control_type,
             electrolyzer_direct_cost_kw=electrolyzer_capex_kw,
             user_defined_pem_param_dictionary=pem_param_dict,
@@ -126,8 +151,13 @@ class ECOElectrolyzerPerformanceModel(ElectrolyzerPerformanceBaseClass):
         )
 
         # Assuming `h2_results` includes hydrogen and oxygen rates per timestep
+        outputs["electrolyzer_size_mw"] = electrolyzer_size_mw
         outputs["hydrogen_out"] = H2_Results["Hydrogen Hourly Production [kg/hr]"]
         outputs["total_hydrogen_produced"] = H2_Results["Life: Annual H2 production [kg/year]"]
         outputs["efficiency"] = H2_Results["Sim: Average Efficiency [%-HHV]"]
         outputs["time_until_replacement"] = H2_Results["Time Until Replacement [hrs]"]
         outputs["rated_h2_production_kg_pr_hr"] = H2_Results["Rated BOL: H2 Production [kg/hr]"]
+        outputs["lifetime_efficiency"] = H2_Results["Performance Schedules"]["Annual Average Efficiency [kWh/kg]"].to_list()
+        outputs["lifetime_utilization"] = H2_Results["Performance Schedules"]["Capacity Factor [-]"].to_list()
+        outputs["lifetime_production"] = H2_Results["Performance Schedules"]["Annual H2 Production [kg/year]"].to_list()
+        # outputs["water_consumption_rate"]

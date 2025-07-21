@@ -55,6 +55,20 @@ class PYSAMWindPlantPerformanceModel(WindPerformanceBaseClass):
             lat, lon, year, wind_turbine_hub_ht=hub_height, filepath=resource_filepath
         )
         self.system_model.value("wind_resource_data", wind_resource.data)
+        self.add_output(
+            'wind_farm_capacity',
+            val=self.config.turbine_rating_kw*self.config.num_turbines,
+            units='kW', 
+            desc='Wind farm capacity'
+            )
+
+        self.add_output(
+            "wind_annual_energy",
+            val=0.0,
+            units='kW*h/year',
+            desc="Wind annual energy production"
+            )
+
 
     def compute(self, inputs, outputs):
         self.system_model.execute(0)

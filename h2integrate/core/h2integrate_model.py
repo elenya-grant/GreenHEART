@@ -14,10 +14,10 @@ from h2integrate.core.inputs.validation import load_tech_yaml, load_plant_yaml, 
 from h2integrate.core.pose_optimization import PoseOptimization
 
 
-try:
-    import pyxdsm
-except ImportError:
-    pyxdsm = None
+# try:
+#     import pyxdsm
+# except ImportError:
+pyxdsm = None
 
 
 class H2IntegrateModel:

@@ -2,7 +2,10 @@ import numpy as np
 import ProFAST  # system financial model
 import openmdao.api as om
 import numpy_financial as npf
-
+import os
+import dill
+import yaml
+from h2integrate.tools.profast_reverse_tools import make_pf_dict_from_profast
 
 class AdjustedCapexOpexComp(om.ExplicitComponent):
     def initialize(self):
@@ -62,7 +65,11 @@ class ProFastComp(om.ExplicitComponent):
             self.add_input(f"opex_adjusted_{tech}", val=0.0, units="USD/year")
 
         if self.options["commodity_type"] == "hydrogen":
+            n_years = int(self.plant_config["plant"]["plant_life"])
             self.add_input("total_hydrogen_produced", val=0.0, units="kg/year")
+            self.add_input("lifetime_utilization", val=[0.0]*n_years, shape = n_years,units="unitless")
+            self.add_input("rated_h2_production_kg_pr_hr", val = 0.0, units="kg/h")
+
             self.add_output("LCOH", val=0.0, units="USD/kg")
 
         if self.options["commodity_type"] == "electricity":
@@ -77,10 +84,19 @@ class ProFastComp(om.ExplicitComponent):
             self.add_input("time_until_replacement", units="h")
 
     def compute(self, inputs, outputs):
-        gen_inflation = self.plant_config["finance_parameters"]["profast_general_inflation"]
+        if "pf_params" in self.plant_config["finance_parameters"]:
+            pf_params = self.plant_config["finance_parameters"]["pf_params"]["params"]
+            gen_inflation = pf_params["general inflation rate"]
+            analysis_start_year = pf_params["analysis start year"]
+            installation_period_months = pf_params["installation months"]
+        else:
+            gen_inflation = self.plant_config["finance_parameters"]["profast_general_inflation"]
+            analysis_start_year = self.plant_config["plant"]["atb_year"] + 2
+            installation_period_months = self.plant_config["plant"]["installation_time"]
+                
 
         land_cost = 0.0
-
+        ltu = 1.0
         pf = ProFAST.ProFAST()
         if self.options["commodity_type"] == "hydrogen":
             pf.set_params(
@@ -92,9 +108,22 @@ class ProFastComp(om.ExplicitComponent):
                     "escalation": gen_inflation,
                 },
             )
+            if inputs["rated_h2_production_kg_pr_hr"]>0:
+                capacity = float(24*inputs["rated_h2_production_kg_pr_hr"])
+            else:
+                capacity = float(inputs["total_hydrogen_produced"]) / 365.0
+            if sum(inputs["lifetime_utilization"])>0:
+                operation_start_year = analysis_start_year + (installation_period_months / 12)
+                years_of_operation = np.arange(
+                    int(operation_start_year), int(operation_start_year + int(self.plant_config["plant"]["plant_life"])), 1
+                )
+                year_keys = [f"{y}" for y in years_of_operation]
+                ltu = dict(zip(year_keys,inputs["lifetime_utilization"]))
+                print("ltu!!!".format(ltu))
+
             pf.set_params(
                 "capacity",
-                float(inputs["total_hydrogen_produced"]) / 365.0,
+                capacity,
             )  # kg/day
         elif self.options["commodity_type"] == "ammonia":
             pf.set_params(
@@ -125,85 +154,148 @@ class ProFastComp(om.ExplicitComponent):
                 float(inputs["total_electricity_produced"]) / 365.0,
             )
 
-        pf.set_params("maintenance", {"value": 0, "escalation": gen_inflation})
-        pf.set_params(
-            "analysis start year",
-            self.plant_config["plant"]["atb_year"] + 2,  # Add financial analysis start year
-        )
-        pf.set_params("operating life", self.plant_config["plant"]["plant_life"])
-        pf.set_params(
-            "installation months",
-            self.plant_config["plant"][
-                "installation_time"
-            ],  # Add installation time to yaml default=0
-        )
-        pf.set_params(
-            "installation cost",
-            {
-                "value": 0,
-                "depr type": "Straight line",
-                "depr period": 4,
-                "depreciable": False,
-            },
-        )
-        if land_cost > 0:
-            pf.set_params("non depr assets", land_cost)
+        
+        if "pf_params" in self.plant_config["finance_parameters"]:
+            params = self.plant_config["finance_parameters"]["pf_params"]["params"]
+            avoided_params = ["capacity", "commodity", "long term utilization"]
+            params = {k: v for k, v in params.items() if k not in avoided_params}
+            for i in params:
+                pf.set_params(i, params[i])
+        
+        else:
+            pf.set_params("maintenance", {"value": 0, "escalation": gen_inflation})
             pf.set_params(
                 "end of proj sale non depr assets",
                 land_cost * (1 + gen_inflation) ** self.plant_config["plant"]["plant_life"],
             )
-        pf.set_params("demand rampup", 0)
-        pf.set_params("long term utilization", 1)  # TODO should use utilization
-        pf.set_params("credit card fees", 0)
-        pf.set_params("sales tax", self.plant_config["finance_parameters"]["sales_tax_rate"])
-        pf.set_params("license and permit", {"value": 00, "escalation": gen_inflation})
-        pf.set_params("rent", {"value": 0, "escalation": gen_inflation})
-        # TODO how to handle property tax and insurance for fully offshore?
-        pf.set_params(
-            "property tax and insurance",
-            self.plant_config["finance_parameters"]["property_tax"]
-            + self.plant_config["finance_parameters"]["property_insurance"],
-        )
-        pf.set_params(
-            "admin expense",
-            self.plant_config["finance_parameters"]["administrative_expense_percent_of_sales"],
-        )
-        pf.set_params(
-            "total income tax rate",
-            self.plant_config["finance_parameters"]["total_income_tax_rate"],
-        )
-        pf.set_params(
-            "capital gains tax rate",
-            self.plant_config["finance_parameters"]["capital_gains_tax_rate"],
-        )
-        pf.set_params("sell undepreciated cap", True)
-        pf.set_params("tax losses monetized", True)
-        pf.set_params("general inflation rate", gen_inflation)
-        pf.set_params(
-            "leverage after tax nominal discount rate",
-            self.plant_config["finance_parameters"]["discount_rate"],
-        )
-        if self.plant_config["finance_parameters"]["debt_equity_split"]:
             pf.set_params(
-                "debt equity ratio of initial financing",
-                (
-                    self.plant_config["finance_parameters"]["debt_equity_split"]
-                    / (100 - self.plant_config["finance_parameters"]["debt_equity_split"])
-                ),
-            )  # TODO this may not be put in right
-        elif self.plant_config["finance_parameters"]["debt_equity_ratio"]:
+                "analysis start year",
+                self.plant_config["plant"]["atb_year"] + 2,  # Add financial analysis start year
+            )
+            pf.set_params("operating life", self.plant_config["plant"]["plant_life"])
             pf.set_params(
-                "debt equity ratio of initial financing",
-                (self.plant_config["finance_parameters"]["debt_equity_ratio"]),
-            )  # TODO this may not be put in right
-        pf.set_params("debt type", self.plant_config["finance_parameters"]["debt_type"])
-        pf.set_params("loan period if used", self.plant_config["finance_parameters"]["loan_period"])
-        pf.set_params(
-            "debt interest rate",
-            self.plant_config["finance_parameters"]["debt_interest_rate"],
-        )
-        pf.set_params("cash onhand", self.plant_config["finance_parameters"]["cash_onhand_months"])
+                "installation months",
+                self.plant_config["plant"][
+                    "installation_time"
+                ],  # Add installation time to yaml default=0
+            )
+            pf.set_params(
+                "installation cost",
+                {
+                    "value": 0,
+                    "depr type": "Straight line",
+                    "depr period": 4,
+                    "depreciable": False,
+                },
+            )
+            if land_cost > 0:
+                pf.set_params("non depr assets", land_cost)
+            pf.set_params("demand rampup", 0)
+            pf.set_params("long term utilization", 1)  # TODO should use utilization
+            pf.set_params("credit card fees", 0)
+            pf.set_params("sales tax", self.plant_config["finance_parameters"]["sales_tax_rate"])
+            pf.set_params("license and permit", {"value": 00, "escalation": gen_inflation})
+            pf.set_params("rent", {"value": 0, "escalation": gen_inflation})
+            # TODO how to handle property tax and insurance for fully offshore?
+            pf.set_params(
+                "property tax and insurance",
+                self.plant_config["finance_parameters"]["property_tax"]
+                + self.plant_config["finance_parameters"]["property_insurance"],
+            )
+            pf.set_params(
+                "admin expense",
+                self.plant_config["finance_parameters"]["administrative_expense_percent_of_sales"],
+            )
+            pf.set_params(
+                "total income tax rate",
+                self.plant_config["finance_parameters"]["total_income_tax_rate"],
+            )
+            pf.set_params(
+                "capital gains tax rate",
+                self.plant_config["finance_parameters"]["capital_gains_tax_rate"],
+            )
+            pf.set_params("sell undepreciated cap", True)
+            pf.set_params("tax losses monetized", True)
+            pf.set_params("general inflation rate", gen_inflation)
+            pf.set_params(
+                "leverage after tax nominal discount rate",
+                self.plant_config["finance_parameters"]["discount_rate"],
+            )
+            if self.plant_config["finance_parameters"]["debt_equity_split"]:
+                pf.set_params(
+                    "debt equity ratio of initial financing",
+                    (
+                        self.plant_config["finance_parameters"]["debt_equity_split"]
+                        / (100 - self.plant_config["finance_parameters"]["debt_equity_split"])
+                    ),
+                )  # TODO this may not be put in right
+            elif self.plant_config["finance_parameters"]["debt_equity_ratio"]:
+                pf.set_params(
+                    "debt equity ratio of initial financing",
+                    (
+                        self.plant_config["finance_parameters"]["debt_equity_ratio"]
+                    ),
+                )
+                
+            if land_cost > 0:
+                pf.set_params("non depr assets", land_cost)
+            pf.set_params("demand rampup", 0)
+            
+            pf.set_params("credit card fees", 0)
+            pf.set_params("sales tax", self.plant_config["finance_parameters"]["sales_tax_rate"])
+            pf.set_params("license and permit", {"value": 00, "escalation": gen_inflation})
+            pf.set_params("rent", {"value": 0, "escalation": gen_inflation})
+            # TODO how to handle property tax and insurance for fully offshore?
+            pf.set_params(
+                "property tax and insurance",
+                self.plant_config["finance_parameters"]["property_tax"]
+                + self.plant_config["finance_parameters"]["property_insurance"],
+            )
+            pf.set_params(
+                "admin expense",
+                self.plant_config["finance_parameters"]["administrative_expense_percent_of_sales"],
+            )
+            pf.set_params(
+                "total income tax rate",
+                self.plant_config["finance_parameters"]["total_income_tax_rate"],
+            )
+            pf.set_params(
+                "capital gains tax rate",
+                self.plant_config["finance_parameters"]["capital_gains_tax_rate"],
+            )
+            pf.set_params("sell undepreciated cap", True)
+            pf.set_params("tax losses monetized", True)
+            pf.set_params("general inflation rate", gen_inflation)
+            pf.set_params(
+                "leverage after tax nominal discount rate",
+                self.plant_config["finance_parameters"]["discount_rate"],
+            )
+            if self.plant_config["finance_parameters"]["debt_equity_split"]:
+                pf.set_params(
+                    "debt equity ratio of initial financing",
+                    (
+                        self.plant_config["finance_parameters"]["debt_equity_split"]
+                        / (100 - self.plant_config["finance_parameters"]["debt_equity_split"])
+                    ),
+                )  # TODO this may not be put in right
+            elif self.plant_config["finance_parameters"]["debt_equity_ratio"]:
+                pf.set_params(
+                    "debt equity ratio of initial financing",
+                    (self.plant_config["finance_parameters"]["debt_equity_ratio"]),
+                )  # TODO this may not be put in right
+            pf.set_params("debt type", self.plant_config["finance_parameters"]["debt_type"])
+            pf.set_params(
+                "loan period if used", self.plant_config["finance_parameters"]["loan_period"]
+            )
+            pf.set_params(
+                "debt interest rate",
+                self.plant_config["finance_parameters"]["debt_interest_rate"],
+            )
+            pf.set_params(
+                "cash onhand", self.plant_config["finance_parameters"]["cash_onhand_months"]
+            )
 
+        pf.set_params("long term utilization", ltu)  # TODO should use utilization
         # --------------------------------- Add capital and fixed items to ProFAST --------------
         for tech in self.tech_config:
             if "electrolyzer" in tech:
@@ -253,6 +345,20 @@ class ProFastComp(om.ExplicitComponent):
         # ------------------------------------ solve and post-process -----------------------------
 
         sol = pf.solve_price()
+
+        # self.plant_config['finance_parameters'].setdefault('save_pf_dict',False)
+        if self.plant_config['finance_parameters'].get('save_pf_dict',False):
+            fname = f"{self.plant_config['site']['latitude']:.3f}_{self.plant_config['site']['longitude']:.3f}_profast_dict_{self.options['commodity_type']}"
+            fdir = self.plant_config['finance_parameters'].get('pf_dict_fpath',os.getcwd())
+            fext = self.plant_config['finance_parameters'].get('pf_save_type','pkl')
+            fpath = os.path.join(fdir,fname + f'.{fext}')
+            pf_dict = make_pf_dict_from_profast(pf)
+            if fext == 'yaml':
+                with open(fpath, 'w+') as file:
+                    yaml.dump(pf_dict, file,sort_keys=False,encoding = None,default_flow_style=False)
+            else:
+                with open(fpath,"wb") as f:
+                    dill.dump(pf_dict,f)
 
         # Only hydrogen supported in the very short term
         if self.options["commodity_type"] == "hydrogen":

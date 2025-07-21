@@ -27,6 +27,8 @@ plant:
   cost_year: 2025
   installation_time: 12 # months
 
+
+
 finance_parameters:
   costing_general_inflation: 0.025 # used to adjust modeled costs to cost_year
   profast_general_inflation: 0.025 # 0 for nominal analysis

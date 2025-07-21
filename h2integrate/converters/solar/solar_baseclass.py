@@ -36,7 +36,12 @@ class SolarCostBaseClass(om.ExplicitComponent):
     def setup(self):
         # Define outputs: CapEx and OpEx costs
         self.add_output("CapEx", val=0.0, units="USD", desc="Capital expenditure")
-        self.add_output("OpEx", val=0.0, units="USD/year", desc="Operational expenditure")
+        self.add_output("OpEx", val=0.0, units="USD/year", desc="Fixed operational expenditure")
+        self.add_output("VarOpEx", val=0.0, units="USD/kW*h", desc="Variable operational expenditure")
+        # self.add_output("Feedstock", val=0.0, units="USD/year")
+        # self.add_output("ITC", val=0.0, units="USD")
+        # self.add_output("PTC",val=0.0, units="USD/year")
+        self.add_output("refurb_schedule",val=0.0,units="kW/year")
 
     def compute(self, inputs, outputs):
         """
@@ -57,6 +62,8 @@ class SolarFinanceBaseClass(om.ExplicitComponent):
         self.add_input("CapEx", val=0.0, units="USD")
         self.add_input("OpEx", val=0.0, units="USD/year")
         self.add_output("NPV", val=0.0, units="USD", desc="Net present value")
+        self.add_output("ITC", val=0.0, units="USD")
+        self.add_output("PTC",val=0.0, units="USD/year")
 
     def compute(self, inputs, outputs):
         """

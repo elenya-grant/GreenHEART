@@ -36,6 +36,7 @@ class ElectrolyzerCostBaseClass(om.ExplicitComponent):
         self.options.declare("tech_config", types=dict)
 
     def setup(self):
+        self.add_input("electrolyzer_size_mw", val=0.0, units="MW")
         self.add_input("total_hydrogen_produced", val=0.0, units="kg/year")
         self.add_input("electricity_in", val=0.0, shape_by_conn=True, units="kW")
         # Define outputs: CapEx and OpEx costs

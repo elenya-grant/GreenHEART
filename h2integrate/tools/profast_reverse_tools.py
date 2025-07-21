@@ -120,3 +120,8 @@ def make_pf_config_from_profast(pf):
         "LCO": pf.LCO,
     }
     return pf_config
+
+def make_pf_dict_from_profast(pf):
+    pf_config = make_pf_config_from_profast(pf)
+    pf_config_dict = convert_pf_res_to_pf_config(pf_config)
+    return pf_config_dict

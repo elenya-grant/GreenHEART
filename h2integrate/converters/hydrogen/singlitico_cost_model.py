@@ -22,7 +22,7 @@ class SingliticoCostModelConfig(BaseConfig):
             (https://www.hydrogen.energy.gov/docs/hydrogenprogramlibraries/pdfs/24005-clean-hydrogen-production-cost-pem-electrolyzer.pdf?sfvrsn=8cb10889_1)
     """
 
-    rating: float = field(validator=gt_zero)
+    # rating: float = field(validator=gt_zero)
     location: str = field(validator=contains(["onshore", "offshore"]))
     electrolyzer_capex: int = field()
 
@@ -39,7 +39,7 @@ class SingliticoCostModel(ElectrolyzerCostBaseClass):
         )
 
     def compute(self, inputs, outputs):
-        electrolyzer_size_mw = self.config.rating
+        electrolyzer_size_mw = inputs["electrolyzer_size_mw"]
 
         # run hydrogen production cost model - from hopp examples
         if self.config.location == "onshore":

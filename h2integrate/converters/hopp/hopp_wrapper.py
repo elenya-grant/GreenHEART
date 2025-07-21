@@ -37,7 +37,9 @@ class HOPPComponent(om.ExplicitComponent):
             wind_turbine_rating_kw_init = self.hopp_config["technologies"]["wind"].get(
                 "turbine_rating_kw", 0.0
             )
+            n_turbs_init = self.hopp_config["technologies"]["wind"].get("num_turbines", 0)
             self.add_input("wind_turbine_rating_kw", val=wind_turbine_rating_kw_init, units="kW")
+            self.add_input("num_turbines", val=int(n_turbs_init), units="unitless")
 
         if "pv" in self.hopp_config["technologies"]:
             pv_capacity_kw_init = self.hopp_config["technologies"]["pv"].get(
