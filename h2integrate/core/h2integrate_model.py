@@ -189,15 +189,18 @@ class H2IntegrateModel:
         add_cost_feedstock_later = False
         # Create a technology group for each technology
         for tech_name, individual_tech_config in self.technology_config["technologies"].items():
-            if "feedstocks" in tech_name:
+            if "feedstock" in tech_name:
                 perf_model = individual_tech_config.get("performance_model", {}).get("model")
-                comp = self.supported_models[perf_model](
-                    driver_config=self.driver_config,
-                    plant_config=self.plant_config,
-                    tech_config=individual_tech_config,
-                )
-                self.plant.add_subsystem("feedstocks_performance", comp)
-                add_cost_feedstock_later = True
+                for feedstock_name, feedstock_config in individual_tech_config.get(
+                    "model_inputs", {}
+                ):
+                    comp = self.supported_models[perf_model](
+                        driver_config=self.driver_config,
+                        plant_config=self.plant_config,
+                        tech_config=feedstock_config,
+                    )
+                    self.plant.add_subsystem(f"{feedstock_name}_feedstock_performance", comp)
+                    add_cost_feedstock_later = True
             else:
                 tech_group = self.plant.add_subsystem(tech_name, om.Group())
                 self.tech_names.append(tech_name)
@@ -261,12 +264,13 @@ class H2IntegrateModel:
 
         if add_cost_feedstock_later:
             cost_model = individual_tech_config.get("cost_model", {}).get("model")
-            comp = self.supported_models[cost_model](
-                driver_config=self.driver_config,
-                plant_config=self.plant_config,
-                tech_config=individual_tech_config,
-            )
-            self.plant.add_subsystem("feedstocks_cost", comp)
+            for feedstock_name, feedstock_config in individual_tech_config.get("model_inputs", {}):
+                comp = self.supported_models[cost_model](
+                    driver_config=self.driver_config,
+                    plant_config=self.plant_config,
+                    tech_config=feedstock_config,
+                )
+                self.plant.add_subsystem(f"{feedstock_name}_feedstock_cost", comp)
 
     def _process_model(self, model_type, individual_tech_config, tech_group):
         # Generalized function to process model definitions
