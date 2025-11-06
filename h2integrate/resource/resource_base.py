@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import openmdao.api as om
 from attrs import field, define
 
@@ -155,36 +153,39 @@ class ResourceBaseAPIModel(om.ExplicitComponent):
         if data is None:
             # check if user provided directory or filename
             provided_filename = False if self.config.resource_filename == "" else True
-            provided_dir = False if self.config.resource_dir is None else True
 
             # 2) Get valid resource_dir with the method `check_resource_dir()`
-            if (
-                provided_dir
-                and Path(self.config.resource_dir).parts[-1] == self.config.resource_type
-            ):
-                resource_dir = check_resource_dir(resource_dir=self.config.resource_dir)
-            else:
-                resource_dir = check_resource_dir(
-                    resource_dir=self.config.resource_dir, resource_subdir=self.config.resource_type
-                )
+            resource_dir = check_resource_dir(resource_dir=self.config.resource_dir)
+
             # 3) Create a filename if resource_filename was input
             if provided_filename:
                 # If a filename was input, use resource_filename as the filename.
-                filepath = resource_dir / self.config.resource_filename
+                filename = self.config.resource_filename
             # Otherwise, create a filename with the method `create_filename()`.
             else:
                 filename = self.create_filename()
-                filepath = resource_dir / filename
-            # 4) If the resulting resource_dir and filename from Steps 2 and 3 make a valid
-            # filepath, load data using `load_data()`
-            if filepath.is_file():
-                self.filepath = filepath
-                data = self.load_data(filepath)
-                return data
 
-        # If the filepath (resource_dir/filename) does not exist, download data
-        if data is None:
+            # b) check if a file named filename exists in the resource_dir
+            resource_files = list(resource_dir.glob(f"**/{filename}"))
+
+            # if file exists, then load data
+            if len(resource_files) == 1:
+                self.filepath = resource_files[0]
+                data = self.load_data(resource_files[0])
+                return
+
+            # if file doesnt exist,
+            # b.1) check if theres any subdirs within the resource_dir named as the resource type
+            resource_subdirs = list(resource_dir.glob(f"**/{self.config.resource_type}/**"))
+            # - if they exist, use resource_dir/self.config.resource_type as the resource directory
+            if len(resource_subdirs) == 1:
+                resource_dir = resource_subdirs[0]
+            # - if they dont exist, use the top-level folder
+
+            # create filepath
+            filepath = resource_dir / filename
             self.filepath = filepath
+            # download data
             # 5) Create the url to download data using `create_url()` and continue to Step 6.
             url = self.create_url()
             # 6) Download data from the url created in Step 5 and save to a filepath created from
@@ -194,9 +195,29 @@ class ResourceBaseAPIModel(om.ExplicitComponent):
                 raise ValueError("Did not successfully download data")
             # 7) Load data from the file created in Step 6 using `load_data()`
             data = self.load_data(filepath)
-            return data
 
-        self.filepath = filepath
+            # 4) If the resulting resource_dir and filename from Steps 2 and 3 make a valid
+            # filepath, load data using `load_data()`
+        #     if filepath.is_file():
+        #         self.filepath = filepath
+        #         data = self.load_data(filepath)
+        #         return data
+
+        # # If the filepath (resource_dir/filename) does not exist, download data
+        # if data is None:
+        #     self.filepath = filepath
+        #     # 5) Create the url to download data using `create_url()` and continue to Step 6.
+        #     url = self.create_url()
+        #     # 6) Download data from the url created in Step 5 and save to a filepath created from
+        #     # the resulting resource_dir and filename from Steps 2 and 3.
+        #     success = self.download_data(url, filepath)
+        #     if not success:
+        #         raise ValueError("Did not successfully download data")
+        #     # 7) Load data from the file created in Step 6 using `load_data()`
+        #     data = self.load_data(filepath)
+        #     return data
+
+        # self.filepath = filepath
 
         if data is None:
             raise ValueError("Unexpected situation occurred while trying to load data")
