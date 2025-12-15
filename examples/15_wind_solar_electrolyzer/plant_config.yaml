@@ -27,6 +27,8 @@ technology_interconnections: [
   ["wind", "combiner", "electricity", "cable"], #source_tech, dest_tech, transport_item, transport_type = connection
   ["solar", "combiner", "electricity", "cable"],
   ["combiner", "electrolyzer", "electricity", "cable"],
+  ["finance_subgroup_electricity","elec_cost_feedstock",["LCOE","electricity_price"]],
+  ["combiner", "elec_cost_feedstock", ["electricity_out","electricity_consumed"]],
 ]
 
 resource_to_tech_connections: [
@@ -71,6 +73,10 @@ finance_parameters:
     hydrogen:
       commodity: "hydrogen"
       technologies: ["wind", "solar", "electrolyzer"]
+    h2_electricity_feedstock:
+      commodity: "electricity"
+      commodity_stream: "combiner" #use the total electricity output from the combiner for the finance calc
+      technologies: ["elec_cost_feedstock", "electrolyzer"]
   cost_adjustment_parameters:
     cost_year_adjustment_inflation: 0.025 # used to adjust modeled costs to target_dollar_year
     target_dollar_year: 2022

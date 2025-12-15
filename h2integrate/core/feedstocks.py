@@ -85,9 +85,18 @@ class FeedstockCostModel(CostModelBaseClass):
             desc=f"Consumption profile of {feedstock_type}",
         )
 
+        self.add_input(
+            f"{feedstock_type}_price",
+            val=self.config.price,
+            # shape=int(n_timesteps),
+            shape_by_conn=True,
+            units=f"USD/({self.config.units})",
+            desc=f"Price of {feedstock_type}",
+        )
+
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
         feedstock_type = self.config.feedstock_type
-        price = self.config.price
+        price = inputs[f"{feedstock_type}_price"]
         hourly_consumption = inputs[f"{feedstock_type}_consumed"]
         cost_per_year = sum(price * hourly_consumption)
 

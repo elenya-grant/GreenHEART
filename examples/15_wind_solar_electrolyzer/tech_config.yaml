@@ -64,6 +64,22 @@ technologies:
       performance_parameters:
         commodity: "electricity"
         commodity_units: "kW"
+  elec_cost_feedstock:
+    # performance_model:
+    #   model: "feedstock_performance"
+    cost_model:
+      model: "feedstock_cost"
+    model_inputs:
+      # shared_parameters:
+      # performance_parameters:
+      #   rated_capacity: 750. # MW
+      cost_parameters:
+        feedstock_type: "electricity"
+        units: "kW*h"
+        cost_year: 2022
+        price: 0.0
+        annual_cost: 0.
+        start_up_cost: 0.
   electrolyzer:
     performance_model:
       model: "eco_pem_electrolyzer_performance"
