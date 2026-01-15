@@ -1,6 +1,7 @@
 import numpy as np
 import openmdao.api as om
 from attrs import field, define
+from openmdao.utils import units
 
 from h2integrate.core.utilities import BaseConfig, merge_shared_inputs
 from h2integrate.core.model_baseclasses import CostModelBaseClass, CostModelBaseConfig
@@ -12,8 +13,8 @@ class FeedstockPerformanceConfig(BaseConfig):
 
     Attributes:
         name (str): feedstock name
-        units (str): feedstock usage units (such as "galUS" or "kg")
-        rated_capacity (float):  The rated capacity of the feedstock in `units`/hour.
+        units (str): feedstock usage rate units (such as "galUS/h" or "kg/h" or "kW")
+        rated_capacity (float):  The rated capacity of the feedstock in `units`.
             This is used to size the feedstock supply to meet the plant's needs.
     """
 
@@ -50,8 +51,9 @@ class FeedstockCostConfig(CostModelBaseConfig):
 
     Attributes:
         name (str): feedstock name
-        units (str): feedstock usage units (such as "galUS" or "kg")
-        price (scalar or list):  The cost of the feedstock in USD/`units`).
+        units (str): feedstock usage rate units (such as "galUS/h" or "kg/h" or "kW")
+        price (scalar or list):  The cost of the feedstock in USD/amount of feedstock
+            (such as USD/galUS or USD/(kW*h).
             If scalar, cost is assumed to be constant for each timestep and each year.
             If list, then it can be the cost per timestep of the simulation
 
@@ -69,6 +71,7 @@ class FeedstockCostConfig(CostModelBaseConfig):
 
 class FeedstockCostModel(CostModelBaseClass):
     def setup(self):
+        self.dt = self.options["plant_config"]["plant"]["simulation"]["dt"]  # seconds/timestep
         self.config = FeedstockCostConfig.from_dict(
             merge_shared_inputs(self.options["tech_config"]["model_inputs"], "cost")
         )
@@ -88,8 +91,27 @@ class FeedstockCostModel(CostModelBaseClass):
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
         feedstock_type = self.config.feedstock_type
         price = self.config.price
-        hourly_consumption = inputs[f"{feedstock_type}_consumed"]
-        cost_per_year = sum(price * hourly_consumption)
+
+        # check if units are mass or volume based (ex: kg/h or galUS/h)
+        # or if units are electricity based (ex: kW).
+        if "/" in self.config.units:
+            amount_units, time_units = self.config.units.split("/")
+            # kg or galUS consumed per timestep
+            amount_consumed_per_timestep = units.convert_units(
+                inputs[f"{feedstock_type}_consumed"],
+                f"{amount_units}/{time_units}",
+                f"{amount_units}/({self.dt}*s)",
+            )
+        else:
+            amount_units = f"{self.config.units}*h"
+            hrs_per_timestep = units.convert_units(1, f"{self.dt}*s", "h")
+            # kW*h consumed per timestep
+            amount_consumed_per_timestep = inputs[f"{feedstock_type}_consumed"] * hrs_per_timestep
+
+        # amount_consumed = inputs[f"{feedstock_type}_consumed"]
+
+        # hourly_consumption = inputs[f"{feedstock_type}_consumed"]
+        cost_per_year = sum(price * amount_consumed_per_timestep)
 
         outputs["CapEx"] = self.config.start_up_cost
         outputs["OpEx"] = self.config.annual_cost
