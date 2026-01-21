@@ -388,7 +388,7 @@ class SimpleBatteryControllerHeuristic(PyomoControllerBaseClass):
         # if fixed_dispatch is not None:
         #     self.user_fixed_dispatch = fixed_dispatch
 
-    def initialize_parameters(self):
+    def initialize_parameters(self, *args):
         """Initializes parameters."""
         # TODO: implement and test lifecycle counting
         # if self.config.include_lifecycle_count:
@@ -698,29 +698,29 @@ class SimpleBatteryControllerHeuristic(PyomoControllerBaseClass):
         for t in self.blocks.index_set():
             self.blocks[t].maximum_soc = round(maximum_soc, self.round_digits)
 
-    # @property
-    # def charge_efficiency(self) -> float:
-    #     """Charge efficiency."""
-    #     for t in self.blocks.index_set():
-    #         return self.blocks[t].charge_efficiency.value
+    @property
+    def charge_efficiency(self) -> float:
+        """Charge efficiency."""
+        for t in self.blocks.index_set():
+            return self.blocks[t].charge_efficiency.value
 
-    # @charge_efficiency.setter
-    # def charge_efficiency(self, efficiency: float):
-    #     efficiency = self._check_efficiency_value(efficiency)
-    #     for t in self.blocks.index_set():
-    #         self.blocks[t].charge_efficiency = round(efficiency, self.round_digits)
+    @charge_efficiency.setter
+    def charge_efficiency(self, efficiency: float):
+        efficiency = self._check_efficiency_value(efficiency)
+        for t in self.blocks.index_set():
+            self.blocks[t].charge_efficiency = round(efficiency, self.round_digits)
 
-    # @property
-    # def discharge_efficiency(self) -> float:
-    #     """Discharge efficiency."""
-    #     for t in self.blocks.index_set():
-    #         return self.blocks[t].discharge_efficiency.value
+    @property
+    def discharge_efficiency(self) -> float:
+        """Discharge efficiency."""
+        for t in self.blocks.index_set():
+            return self.blocks[t].discharge_efficiency.value
 
-    # @discharge_efficiency.setter
-    # def discharge_efficiency(self, efficiency: float):
-    #     efficiency = self._check_efficiency_value(efficiency)
-    #     for t in self.blocks.index_set():
-    #         self.blocks[t].discharge_efficiency = round(efficiency, self.round_digits)
+    @discharge_efficiency.setter
+    def discharge_efficiency(self, efficiency: float):
+        efficiency = self._check_efficiency_value(efficiency)
+        for t in self.blocks.index_set():
+            self.blocks[t].discharge_efficiency = round(efficiency, self.round_digits)
 
     # @property
     # def round_trip_efficiency(self) -> float:
@@ -874,10 +874,10 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
 
         super().setup()
 
-        if self.config.charge_efficiency is not None:
-            self.charge_efficiency = self.config.charge_efficiency
-        if self.config.discharge_efficiency is not None:
-            self.discharge_efficiency = self.config.discharge_efficiency
+        # if self.config.charge_efficiency is not None:
+        #     self.charge_efficiency = self.config.charge_efficiency
+        # if self.config.discharge_efficiency is not None:
+        #     self.discharge_efficiency = self.config.discharge_efficiency
 
         # Is this the best place to put this???
         self.commodity_info = {

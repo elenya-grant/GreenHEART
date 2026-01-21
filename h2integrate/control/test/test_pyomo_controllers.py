@@ -34,7 +34,7 @@ tech_config = {
     "description": "...",
     "technologies": {
         "battery": {
-            "dispatch_rule_set": {"model": "pyomo_generic_storage"},
+            "dispatch_rule_set": {"model": "pyomo_dispatch_generic_storage"},
             "control_strategy": {"model": "heuristic_load_following_controller"},
             "performance_model": {"model": "pysam_battery"},
             "model_inputs": {

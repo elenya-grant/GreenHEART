@@ -8,10 +8,7 @@ technologies:
     cost_model:
       model: "atb_wind_cost"
     dispatch_rule_set:
-      model: "pyomo_generic_converter"
-    resource:
-      type: "pysam_wind"
-      wind_speed: 9.
+      model: "pyomo_dispatch_generic_converter"
     model_inputs:
       performance_parameters:
         num_turbines: 100
@@ -39,7 +36,7 @@ technologies:
         commodity_storage_units: "kW"
   battery:
     dispatch_rule_set:
-      model: "pyomo_generic_storage"
+      model: "pyomo_dispatch_generic_storage"
     control_strategy:
       model: "heuristic_load_following_controller"
     performance_model:
