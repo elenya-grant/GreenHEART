@@ -110,7 +110,7 @@ class PyomoControllerBaseClass(ControllerBaseClass):
 
         Adds discrete inputs named 'dispatch_block_rule_function' (and variants
         suffixed with source tech names for cross-tech connections) plus a
-        discrete output 'pyomo_solver' that will hold the assembled
+        discrete output 'pyomo_dispatch_solver' that will hold the assembled
         callable after compute().
         """
 
@@ -139,7 +139,7 @@ class PyomoControllerBaseClass(ControllerBaseClass):
 
         # create output for the pyomo control model
         self.add_discrete_output(
-            "pyomo_solver",
+            "pyomo_dispatch_solver",
             val=dummy_function,
             desc="callable: fully formed pyomo model and execution logic to be run \
                 by owning technologies performance model",
@@ -147,7 +147,7 @@ class PyomoControllerBaseClass(ControllerBaseClass):
 
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
         """Build Pyomo model blocks and assign the dispatch solver."""
-        discrete_outputs["pyomo_solver"] = self.pyomo_setup(discrete_inputs)
+        discrete_outputs["pyomo_dispatch_solver"] = self.pyomo_setup(discrete_inputs)
 
     def pyomo_setup(self, discrete_inputs):
         """Create the Pyomo model, attach per-tech Blocks, and return dispatch solver.
@@ -182,15 +182,13 @@ class PyomoControllerBaseClass(ControllerBaseClass):
                     ]
                 # create pyomo block and set attr
                 blocks = pyomo.Block(index_set, rule=dispatch_block_rule_function)
-                print("HIII", blocks)
                 setattr(self.pyomo_model, source_tech, blocks)
                 self.source_techs.append(source_tech)
-                print(getattr(self.pyomo_model, source_tech))
             else:
                 continue
 
         # define dispatch solver
-        def pyomo_solver(
+        def pyomo_dispatch_solver(
             performance_model: callable,
             performance_model_kwargs,
             inputs,
@@ -244,10 +242,6 @@ class PyomoControllerBaseClass(ControllerBaseClass):
             Notes:
                 1. Arrays returned have length self.n_timesteps (full simulation period).
             """
-            # TODO: implement optional kwargs for this method
-            self.initialize_parameters(
-                inputs[f"{commodity_name}_in"], inputs[f"{commodity_name}_demand"]
-            )
 
             # initialize outputs
             unmet_demand = np.zeros(self.n_timesteps)
@@ -261,9 +255,26 @@ class PyomoControllerBaseClass(ControllerBaseClass):
 
             control_strategy = self.options["tech_config"]["control_strategy"]["model"]
 
+            # TODO: implement optional kwargs for this method: maybe this will remove if statement here
+            if "heuristic" in control_strategy:
+                # Initialize parameters for heruistic dispatch strategy
+                self.initialize_parameters()
+            elif "optimized" in control_strategy:
+                # Initialize parameters for optimized dispatch strategy
+                self.initialize_parameters(
+                    inputs[f"{commodity_name}_in"], inputs[f"{commodity_name}_demand"]
+                )
+
+            else:
+                raise (
+                    NotImplementedError(
+                        f"Control strategy '{control_strategy}' was given, \
+                        but has not been implemented yet."
+                    )
+                )
+
             # loop over all control windows, where t is the starting index of each window
             for t in window_start_indices:
-                print("Iteration tracker:", t)
                 # get the inputs over the current control window
                 commodity_in = inputs[self.config.commodity_name + "_in"][
                     t : t + self.config.n_control_window
@@ -282,15 +293,16 @@ class PyomoControllerBaseClass(ControllerBaseClass):
                     )
 
                 elif "optimized" in control_strategy:
+                    # Progress report
+                    if t % (self.n_timesteps // 4) < self.n_control_window:
+                        percentage = round((t / self.n_timesteps) * 100)
+                        print(f"{percentage}% done with dispatch")
                     # Update time series parameters for the optimization method
                     self.update_time_series_parameters(
                         commodity_in=commodity_in, commodity_demand=demand_in
                     )
                     # Run dispatch optimization to minimize costs while meeting demand
                     self.solve_dispatch_model(
-                        commodity_in,
-                        self.config.system_commodity_interface_limit,
-                        demand_in,
                         start_time=t,
                         n_days=self.n_timesteps // 24,
                     )
@@ -302,7 +314,6 @@ class PyomoControllerBaseClass(ControllerBaseClass):
                             but has not been implemented yet."
                         )
                     )
-                    # TODO: implement optimized solutions; this is where pyomo_model would be used
 
                 # run the performance/simulation model for the current control window
                 # using the dispatch commands
@@ -332,7 +343,7 @@ class PyomoControllerBaseClass(ControllerBaseClass):
 
             return total_commodity_out, storage_commodity_out, unmet_demand, unused_commodity, soc
 
-        return pyomo_solver
+        return pyomo_dispatch_solver
 
     @staticmethod
     def dispatch_block_rule(block, t):
@@ -698,6 +709,7 @@ class SimpleBatteryControllerHeuristic(PyomoControllerBaseClass):
         for t in self.blocks.index_set():
             self.blocks[t].maximum_soc = round(maximum_soc, self.round_digits)
 
+    # Need these properties to define these values for methods in this class
     @property
     def charge_efficiency(self) -> float:
         """Charge efficiency."""
@@ -842,7 +854,7 @@ class OptimizedDispatchControllerConfig(PyomoControllerBaseConfig):
         return dispatch_inputs
 
 
-class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
+class OptimizedDispatchController(PyomoControllerBaseClass):
     """Operates the battery based on heuristic rules to meet the demand profile based power
         available from power generation profiles and power demand profile.
 
@@ -879,6 +891,8 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
         # if self.config.discharge_efficiency is not None:
         #     self.discharge_efficiency = self.config.discharge_efficiency
 
+        self.n_control_window = self.config.n_control_window
+
         # Is this the best place to put this???
         self.commodity_info = {
             "commodity_name": self.config.commodity_name,
@@ -890,11 +904,14 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
 
         self.dispatch_inputs = self.config.make_dispatch_inputs()
 
-        # self.n_control_window = self.config.n_control_window
-        # self.n_horizon_window = self.config.n_control_window
-
-    # Initialize parameters for optimization model
     def initialize_parameters(self, commodity_in, commodity_demand):
+        """Initialize parameters for optimization model
+
+        Args:
+            commodity_in (list): List of generated commodity in for this time slice.
+            commodity_demand (list): The demanded commodity for this time slice.
+
+        """
         # Where pyomo model communicates with the rest of the controller
         # self.hybrid_dispatch_model is the pyomo model, this is the thing in hybrid_rule
         self.hybrid_dispatch_model = self._create_dispatch_optimization_model()
@@ -905,27 +922,28 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
         # this is where dispatch problem state is made, this is used in the solver call
         self.problem_state = DispatchProblemState()
 
-        # hybrid_dispatch_rule is the thing where you can access variables from
+        # hybrid_dispatch_rule is the thing where you can access variables and hybrid_rule \
+        #  functions from
         self.hybrid_dispatch_rule.initialize_parameters(
             commodity_in, commodity_demand, self.dispatch_inputs
         )
 
-    def update_time_series_parameters(self, start_time=0, commodity_in=None, commodity_demand=None):
-        # Where pyomo model communicates with the rest of the controller
-        self.hybrid_dispatch_rule.update_time_series_parameters(
-            start_time, commodity_in, commodity_demand
-        )
+    def update_time_series_parameters(self, commodity_in=None, commodity_demand=None):
+        """Updates the pyomo optimization problem with parameters that change with time
+
+        Args:
+            commodity_in (list): List of generated commodity in for this time slice.
+            commodity_demand (list): The demanded commodity for this time slice.
+
+        """
+        self.hybrid_dispatch_rule.update_time_series_parameters(commodity_in, commodity_demand)
 
     def solve_dispatch_model(
         self,
-        commodity_in: list,
-        system_commodity_interface_limit: list,
-        commodity_demand: list,
         start_time: int = 0,
         n_days: int = 0,
     ):
-        """Sets charge and discharge power of battery dispatch using fixed_dispatch attribute
-            and enforces available generation and charge/discharge limits.
+        """Sets charge and discharge power of battery dispatch from the optimized dispatch results
 
         Args:
             commodity_in (list): List of generated commodity in.
@@ -935,21 +953,15 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
 
         """
 
-        # self.problem_state = DispatchProblemState()
         solver_results = self.glpk_solve()
         self.problem_state.store_problem_metrics(
             solver_results, start_time, n_days, pyomo.value(self.hybrid_dispatch_model.objective)
         )
 
-        # TODO: Check that these function calls are appropriate for optimization model
-        # self.check_commodity_in_discharge_limit(commodity_in, system_commodity_interface_limit)
-        # self._set_commodity_fraction_limits(commodity_in, system_commodity_interface_limit)
-        # self._heuristic_method(commodity_in, commodity_demand)
-        # self._fix_dispatch_model_variables()
-
     def _create_dispatch_optimization_model(self):
         """
-        Creates monolith dispatch model
+        Creates monolith dispatch model by creating pyomo models for each technology, then
+        aggregating them into hybrid_rule
         """
         model = pyomo.ConcreteModel(name="hybrid_dispatch")
         #################################
@@ -961,7 +973,6 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
         )
         for tech in self.source_techs:
             if tech == self.dispatch_tech[0]:
-                # tech.dispatch = PyomoRuleStorageMinOperatingCosts()
                 dispatch = PyomoRuleStorageMinOperatingCosts(
                     self.commodity_info,
                     model,
@@ -976,12 +987,9 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
                     model.forecast_horizon,
                     block_set_name=f"{tech}_rule",
                 )
-                # tech.dispatch = PyomoDispatchGenericConverterMinOperatingCosts()
                 self.pyomo_model.__setattr__(f"{tech}_rule", dispatch)
 
-        #################################
-        # Blocks (technologies)         #
-        #################################
+        # Create hybrid pyomo model, inputting indivdual technology models
         self.hybrid_dispatch_rule = PyomoDispatchPlantRule(
             model, model.forecast_horizon, self.source_techs, self.pyomo_model, self.config
         )
@@ -994,7 +1002,7 @@ class OptimizedDispatchController(SimpleBatteryControllerHeuristic):
         self.config.max_capacity = inputs["storage_capacity"][0]
         self.config.max_charge_rate = inputs["max_charge_rate"][0]
 
-        discrete_outputs["pyomo_solver"] = self.pyomo_setup(discrete_inputs)
+        discrete_outputs["pyomo_dispatch_solver"] = self.pyomo_setup(discrete_inputs)
 
     @staticmethod
     def glpk_solve_call(

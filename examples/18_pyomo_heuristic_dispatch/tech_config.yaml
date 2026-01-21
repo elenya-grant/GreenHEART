@@ -65,8 +65,4 @@ technologies:
         power_capex: 311 # $/kW from 2024 ATB year 2025
         opex_fraction: 0.25 # 0.25% of capex per year from 2024 ATB
       control_parameters:
-        # commodity_storage_units: "kW"
         tech_name: "battery"
-      # dispatch_rule_parameters:
-      #   commodity_name: "electricity"
-      #   commodity_storage_units: "kW"
