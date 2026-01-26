@@ -61,6 +61,7 @@ class AmmoniaSynLoopPerformanceConfig(ResizeablePerformanceModelBaseConfig):
     production_capacity: float = field(validator=gt_zero)
     catalyst_consumption_rate: float = field(validator=gt_zero)
     catalyst_replacement_interval: float = field(validator=gt_zero)
+    # TODO: add catalyst mass as input to calculate when its all consumed
     capacity_factor: float = field(validator=range_val(0, 1))
     energy_demand: float = field(validator=gt_zero)
     heat_output: float = field(validator=gt_zero)
@@ -156,18 +157,24 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
             "nitrogen": "kg",
             "electricity": "MW",
         }
+        # TODO: add in ammonia demand as an input
         # Available feedstocks
         self.add_input("hydrogen_in", val=0.0, shape=n_timesteps, units="kg/h")
         self.add_input("nitrogen_in", val=0.0, shape=n_timesteps, units="kg/h")
         self.add_input("electricity_in", val=0.0, shape=n_timesteps, units="MW")
 
-        #
+        # Commodity production profile
         self.add_output("ammonia_out", val=0.0, shape=n_timesteps, units="kg/h")
+
+        # Unused feedstocks
         self.add_output("nitrogen_out", val=0.0, shape=n_timesteps, units="kg/h")
         self.add_output("hydrogen_out", val=0.0, shape=n_timesteps, units="kg/h")
+
         self.add_output("electricity_out", val=0.0, shape=n_timesteps, units="MW")
-        self.add_output("heat_out", val=0.0, shape=n_timesteps, units="kW*h/kg")
-        self.add_output("catalyst_mass", val=0.0, units="kg")
+        self.add_output(
+            "heat_out", val=0.0, shape=n_timesteps, units="kW*h/kg"
+        )  # these units are wrong
+        self.add_output("catalyst_mass", val=0.0, units="kg")  # these units are not whats output
 
         # Ammonia production outputs
         self.add_output("total_ammonia_produced", val=0.0, units="kg/year")
@@ -192,10 +199,10 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
         # Get config values
         nh3_cap = self.config.production_capacity  # kg NH3 per hour
-        cat_consume = self.config.catalyst_consumption_rate  # kg Cat per kg NH3
-        cat_replace = self.config.catalyst_replacement_interval  # years
-        energy_demand = self.config.energy_demand  # kWh electric per kg NH3
-        heat_output = self.config.heat_output  # kWh thermal per kg NH3
+        # self.config.catalyst_consumption_rate  # kg Cat per kg NH3
+        # self.config.catalyst_replacement_interval  # years
+        # self.config.energy_demand  # kWh electric per kg NH3
+        # self.config.heat_output  # kWh thermal per kg NH3
         # Feedgas make-up
         # self.config.feed_gas_x_h2  # mol H2 / mol feed gas
         # self.config.feed_gas_x_n2  # mol N2 / mol feed gas
@@ -245,7 +252,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
                     len(h2_in),
                 )
                 * nh3_cap
-                * energy_demand
+                * self.config.energy_demand
             )  # TODO: replace with connected input
 
         # Calculate max NH3 production for each input
@@ -264,7 +271,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         nh3_from_n2 = inputs["nitrogen_in"] / n2_rate  # kg nh3 / hr
 
         nh3_from_elec = (
-            inputs["electricity_in"] / energy_demand * 1000
+            inputs["electricity_in"] / self.config.energy_demand * 1000
         )  # kg nh3 / hr, converting MW elec_in to kW
 
         # Limiting NH3 production per hour by each input
@@ -282,7 +289,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         # Calculate unused inputs
         used_h2 = nh3_prod * h2_rate
         used_n2 = nh3_prod * n2_rate
-        used_elec = nh3_prod * energy_demand
+        used_elec = nh3_prod * self.config.energy_demand
 
         # Calculate output in purge gas
         h2_purge_mw = self.config.purge_gas_x_h2 * H2_mw  # grams H2 per mol of purge gas
@@ -296,19 +303,23 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         n2_purge = w_n2_purge * self.config.purge_gas_mass_ratio * nh3_prod  # kg N2 / hr
 
         # Calculate catalyst mass
-        cat_rate = cat_consume * nh3_prod  # kg Cat / hr
-        cat_mass = np.sum(cat_rate) * cat_replace  # kg
+        cat_rate = self.config.catalyst_consumption_rate * nh3_prod  # kg Cat / hr
+        # NOTE: I think the units below are not kg, I think they're kg*years
+        cat_mass = np.sum(cat_rate) * self.config.catalyst_replacement_interval  # kg
 
         outputs["ammonia_out"] = nh3_prod
         outputs["hydrogen_out"] = h2_in - used_h2 + h2_purge
         outputs["nitrogen_out"] = n2_in - used_n2 + n2_purge
         outputs["electricity_out"] = elec_in - used_elec
-        outputs["heat_out"] = nh3_prod * heat_output
+        outputs["heat_out"] = nh3_prod * self.config.heat_output
         outputs["catalyst_mass"] = cat_mass
         outputs["total_ammonia_produced"] = max(nh3_prod.sum(), 1e-6)
         outputs["total_hydrogen_consumed"] = h2_in.sum()
         outputs["total_nitrogen_consumed"] = n2_in.sum()
         outputs["total_electricity_consumed"] = elec_in.sum()
+        outputs["hydrogen_consumed"] = used_h2
+        outputs["nitrogen_consumed"] = used_n2
+        outputs["electricity_consumed"] = used_elec
 
         h2_cap = nh3_cap * h2_rate  # kg H2 per hour
         outputs["max_hydrogen_capacity"] = h2_cap
@@ -599,6 +610,7 @@ class AmmoniaSynLoopCostModel(CostModelBaseClass):
         outputs["CapEx"] = total_capex
         outputs["OpEx"] = fixed_opex + variable_opex
 
+        # All the below outputs are never used
         outputs["capex_asu"] = asu_capex
         outputs["capex_synloop"] = synloop_capex
         outputs["capex_boiler"] = heat_capex
