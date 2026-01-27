@@ -58,24 +58,25 @@ class AmmoniaSynLoopPerformanceConfig(ResizeablePerformanceModelBaseConfig):
             decimal)
     """
 
-    production_capacity: float = field(validator=gt_zero)
+    production_capacity: float = field(validator=gt_zero)  # TODO: make input
     catalyst_consumption_rate: float = field(validator=gt_zero)
     catalyst_replacement_interval: float = field(validator=gt_zero)
     # TODO: add catalyst mass as input to calculate when its all consumed
+    # Or add input of catalyst mass / production capacity so it can scale with capacity
     capacity_factor: float = field(validator=range_val(0, 1))
-    energy_demand: float = field(validator=gt_zero)
-    heat_output: float = field(validator=gt_zero)
-    feed_gas_t: float = field(validator=gt_zero)
-    feed_gas_p: float = field(validator=gt_zero)
+    energy_demand: float = field(validator=gt_zero)  # TODO: rename
+    heat_output: float = field(validator=gt_zero)  # TODO: rename
+    feed_gas_t: float = field(validator=gt_zero)  # unused in compute
+    feed_gas_p: float = field(validator=gt_zero)  # unused in compute
     feed_gas_x_n2: float = field(validator=range_val(0, 1))
     feed_gas_x_h2: float = field(validator=range_val(0, 1))
     feed_gas_mass_ratio: float = field(validator=gt_zero)
-    purge_gas_t: float = field(validator=gt_zero)  # unused
-    purge_gas_p: float = field(validator=gt_zero)  # unused
+    purge_gas_t: float = field(validator=gt_zero)  # unused in compute
+    purge_gas_p: float = field(validator=gt_zero)  # unused in compute
     purge_gas_x_n2: float = field(validator=range_val(0, 1))
     purge_gas_x_h2: float = field(validator=range_val(0, 1))
-    purge_gas_x_ar: float = field(validator=range_val(0, 1))
-    purge_gas_x_nh3: float = field(validator=range_val(0, 1))
+    purge_gas_x_ar: float = field(validator=range_val(0, 1))  # unused in compute
+    purge_gas_x_nh3: float = field(validator=range_val(0, 1))  # unused in compute
     purge_gas_mass_ratio: float = field(validator=gt_zero)
 
 
@@ -152,16 +153,19 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         )
         super().setup()
 
-        self.feedstocks_to_units = {
-            "hydrogen": "kg",
-            "nitrogen": "kg",
-            "electricity": "MW",
-        }
+        # self.feedstocks_to_units = {
+        #     "hydrogen": "kg",
+        #     "nitrogen": "kg",
+        #     "electricity": "MW",
+        # }
         # TODO: add in ammonia demand as an input
         # Available feedstocks
         self.add_input("hydrogen_in", val=0.0, shape=n_timesteps, units="kg/h")
         self.add_input("nitrogen_in", val=0.0, shape=n_timesteps, units="kg/h")
-        self.add_input("electricity_in", val=0.0, shape=n_timesteps, units="MW")
+        self.add_input(
+            "electricity_in", val=0.0, shape=n_timesteps, units="MW"
+        )  # TODO: update units
+        # TODO: add inputs for dynamic operation
 
         # Commodity production profile
         self.add_output("ammonia_out", val=0.0, shape=n_timesteps, units="kg/h")
@@ -177,7 +181,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         self.add_output("catalyst_mass", val=0.0, units="kg")  # these units are not whats output
 
         # Ammonia production outputs
-        self.add_output("total_ammonia_produced", val=0.0, units="kg/year")
+        self.add_output("total_ammonia_produced", val=0.0, units="kg/year")  # TODO: update units
 
         # Feedstock consumption (timeseries)
         self.add_output("hydrogen_consumed", val=0.0, shape=n_timesteps, units="kg/h")
@@ -189,6 +193,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         self.add_output("total_nitrogen_consumed", val=0.0, units="kg/year")
         self.add_output("total_electricity_consumed", val=0.0, units="kW*h/year")
 
+        # Other outputs
         self.add_output(
             "limiting_input", val=0, shape_by_conn=True, copy_shape="hydrogen_in", units=None
         )
@@ -214,6 +219,8 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
 
         N2_mw = 2 * N_MW  # g/mol, molecular weight of N2 is 2x the molecular weight of N
         H2_mw = 2 * H_MW  # g/mol, molecular weight of H2 is 2x the molecular weight of H
+        N_MW + (3 * H_MW)  # g/mol, molecular weight of NH3
+
         # Resize if needed
         size_mode = discrete_inputs["size_mode"]
         if size_mode == "normal":
@@ -294,7 +301,10 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         # Calculate output in purge gas
         h2_purge_mw = self.config.purge_gas_x_h2 * H2_mw  # grams H2 per mol of purge gas
         n2_purge_mw = self.config.purge_gas_x_n2 * N2_mw  # grams N2 per mol of purge gas
-        purge_mw = h2_purge_mw + n2_purge_mw  # g / mol
+        # nh3_purge_mw = self.config.purge_gas_x_nh3 * NH3_mw # grams NH3 per mol of purge gas
+        # ar_purge_mw = self.config.purge_gas_x_ar * AR_MW # grams of Ar per mol of purge gas
+
+        purge_mw = h2_purge_mw + n2_purge_mw  # g / mol #TODO: add in NH3 and Ar weights
 
         w_h2_purge = h2_purge_mw / purge_mw  # kg H2 / kg purge gas
         h2_purge = w_h2_purge * self.config.purge_gas_mass_ratio * nh3_prod  # kg H2 / hr
