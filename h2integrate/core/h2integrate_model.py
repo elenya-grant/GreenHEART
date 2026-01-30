@@ -13,7 +13,7 @@ from h2integrate.core.utilities import (
     create_xdsm_from_config,
 )
 from h2integrate.finances.finances import AdjustedCapexOpexComp
-from h2integrate.core.supported_models import supported_models, is_electricity_producer
+from h2integrate.core.supported_models import supported_models
 from h2integrate.core.inputs.validation import load_tech_yaml, load_plant_yaml, load_driver_yaml
 from h2integrate.core.pose_optimization import PoseOptimization
 from h2integrate.postprocess.sql_to_csv import convert_sql_to_csv_summary
@@ -729,42 +729,90 @@ class H2IntegrateModel:
             )
             finance_subgroup = om.Group()
 
-            # if commodity stream is specified, then create use the "summer" model
-            # to sum the commodity production profile from the commodity stream
-            if commodity_stream is not None:
-                # get the generic summer model
-                commodity_summer_model = self.supported_models.get("summer")
-                if "summer" in commodity_stream:
-                    # if "combiner" in commodity_stream or "splitter" in commodity_stream:
-                    # combiners and splitters have the same tech config as the production summer,
-                    # so just use their config if the commodity stream is a combiner or splitter
-                    # commodity_summer_config = self.technology_config["technologies"][
-                    #     commodity_stream
-                    # ]
-                    # else:
-                    # create the input dictionary for the production summer based
-                    # on the commodity type
-                    commodity_summer_config = {
+            # If the commodity stream is none, connect the non-storage technologies to a combiner
+            if commodity_stream is None:
+                techs_producing_commodity = []
+                for tech_name, tech_items in tech_configs.items():
+                    if "control_strategy" in tech_items:
+                        # skip storage technologies
+                        continue
+                    if "combiner" in tech_name:
+                        # skip combiners
+                        continue
+                    commodities_for_tech = self.get_tech_commodity(
+                        tech_name, tech_items.get("performance_model", {}).get("model", "")
+                    )
+                    if commodities_for_tech is not None:
+                        if isinstance(commodities_for_tech, str):
+                            if commodities_for_tech == commodity:
+                                techs_producing_commodity.append(tech_name)
+                        if isinstance(commodities_for_tech, list):
+                            if commodity in commodities_for_tech:
+                                techs_producing_commodity.append(tech_name)
+                if len(techs_producing_commodity) > 1:
+                    commodity_combiner_model = self.supported_models.get("combiner_performance")
+                    c, rate_units, amount_units = self.get_tech_commodity(
+                        techs_producing_commodity[0],
+                        tech_configs[techs_producing_commodity[0]]
+                        .get("performance_model", {})
+                        .get("model", ""),
+                        get_units=True,
+                    )
+
+                    finance_combiner_config = {
                         "model_inputs": {
                             "performance_parameters": {
                                 "commodity": commodity,
-                                "commodity_rate_units": "kW"
-                                if commodity == "electricity"
-                                else "kg/h",
-                                "commodity_amount_units": "kW*h"
-                                if commodity == "electricity"
-                                else "kg",
+                                "commodity_rate_units": rate_units,
+                                "commodity_amount_units": amount_units,
+                                "in_streams": len(techs_producing_commodity),
                             }
                         }
                     }
-                    # create the commodity production summer model
-                    commodity_summer = commodity_summer_model(
+                    commodity_combiner = commodity_combiner_model(
                         driver_config=self.driver_config,
                         plant_config=self.plant_config,
-                        tech_config=commodity_summer_config,
+                        tech_config=finance_combiner_config,
                     )
                     # add the production summer as a subsystem
-                    finance_subgroup.add_subsystem(f"{commodity}_sum", commodity_summer)
+                    finance_subgroup.add_subsystem(f"{commodity}_combiner", commodity_combiner)
+
+            # if commodity stream is specified, then create use the "summer" model
+            # to sum the commodity production profile from the commodity stream
+            # if commodity_stream is not None:
+            #     # get the generic summer model
+            #     commodity_summer_model = self.supported_models.get("summer")
+            #     if "summer" in commodity_stream:
+            # if "combiner" in commodity_stream or "splitter" in commodity_stream:
+            # combiners and splitters have the same tech config as the production summer,
+            # so just use their config if the commodity stream is a combiner or splitter
+            # commodity_summer_config = self.technology_config["technologies"][
+            #     commodity_stream
+            # ]
+            # else:
+            # create the input dictionary for the production summer based
+            # on the commodity type
+            # commodity_summer_config = {
+            #     "model_inputs": {
+            #         "performance_parameters": {
+            #             "commodity": commodity,
+            #             "commodity_rate_units": "kW"
+            #             if commodity == "electricity"
+            #             else "kg/h",
+            #             "commodity_amount_units": "kW*h"
+            #             if commodity == "electricity"
+            #             else "kg",
+            #         }
+            #     }
+            # }
+            # # create the commodity production summer model
+            # commodity_summer = commodity_summer_model(
+            #     driver_config=self.driver_config,
+            #     plant_config=self.plant_config,
+            #     tech_config=commodity_summer_config,
+            # )
+            # # add the production summer as a subsystem
+            # finance_subgroup.add_subsystem(f"{commodity}_sum", commodity_summer)
 
             # if commodity_stream is None and commodity == "electricity":
             #     finance_subgroup.add_subsystem(
@@ -969,6 +1017,22 @@ class H2IntegrateModel:
                         f"{connection_name}.{transport_item}_out",
                         f"{dest_tech}.{transport_item}_in{combiner_counts[dest_tech]}",
                     )
+                    self.plant.connect(
+                        f"{connection_name}.capacity_factor",
+                        f"{dest_tech}.{transport_item}_capacity_factor{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.rated_{transport_item}_production",
+                        f"{dest_tech}.rated_{transport_item}_production{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.annual_{transport_item}_produced",
+                        f"{dest_tech}.annual_{transport_item}_produced{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.total_{transport_item}_produced",
+                        f"{dest_tech}.total_{transport_item}_produced{combiner_counts[dest_tech]}",
+                    )
 
                 elif "storage" in dest_tech:
                     # Connect the connection component to the destination technology
@@ -1062,44 +1126,64 @@ class H2IntegrateModel:
                 primary_commodity_type = group_configs.get("commodity")
                 commodity_stream = group_configs.get("commodity_stream")
                 if commodity_stream is not None:
-                    # connect commodity stream output to summer input
-                    # self.plant.connect(
-                    #     f"{commodity_stream}.{primary_commodity_type}_out",
-                    #     f"finance_subgroup_{group_id}.{primary_commodity_type}_sum."
-                    #     f"{primary_commodity_type}_in",
-                    # )
-                    # NOTE: this wont be compatible with co2 in the finance models
-                    # because its expected to have a different name
-                    # connect summer output to finance model
-                    self.plant.connect(
-                        f"finance_subgroup_{group_id}.{primary_commodity_type}_sum.total_{primary_commodity_type}_produced",
-                        f"finance_subgroup_{group_id}.total_{primary_commodity_type}_produced",
+                    commodity_stream_perf_model = (
+                        self.technology_config["technologies"]
+                        .get(commodity_stream, {})
+                        .get("performance_model", {})
+                        .get("model", None)
                     )
 
-                # if commodity stream was not specified, follow existing logic
+                    # Check that the commodity is valid for the commodity_stream
+                    self.check_valid_commodity(
+                        commodity_stream, commodity_stream_perf_model, primary_commodity_type
+                    )
                 else:
-                    plant_producing_electricity = False
-
-                    # Loop through technologies and connect electricity outputs to the ExecComp
-                    # Only connect if the technology is included in at least one commodity's stackup
-                    # and in this finance group
-                    for tech_name in tech_configs.keys():
-                        if (
-                            is_electricity_producer(tech_name)
-                            and primary_commodity_type == "electricity"
-                        ):
-                            self.plant.connect(
-                                f"{tech_name}.electricity_out",
-                                f"finance_subgroup_{group_id}.electricity_sum.electricity_{tech_name}",
-                            )
-                            plant_producing_electricity = True
-
-                    if plant_producing_electricity and primary_commodity_type == "electricity":
-                        # Connect total electricity produced to the finance group
-                        self.plant.connect(
-                            f"finance_subgroup_{group_id}.electricity_sum.total_electricity_produced",
-                            f"finance_subgroup_{group_id}.total_electricity_produced",
+                    # Check one of the technologies produces the primary_commodity_type
+                    is_valid_commodity = False
+                    techs_producing_commodity = []
+                    for tech_name, tech_items in tech_configs.items():
+                        commodities_for_tech = self.get_tech_commodity(
+                            tech_name, tech_items.get("performance_model", {}).get("model", "")
                         )
+                        if commodities_for_tech is not None:
+                            if isinstance(commodities_for_tech, str):
+                                if commodities_for_tech == primary_commodity_type:
+                                    is_valid_commodity = True
+                                    techs_producing_commodity.append(tech_name)
+                            if isinstance(commodities_for_tech, list):
+                                if primary_commodity_type in commodities_for_tech:
+                                    is_valid_commodity = True
+                                    techs_producing_commodity.append(tech_name)
+
+                    if not is_valid_commodity:
+                        msg = (
+                            f"{primary_commodity_type} is not a valid commodity for the "
+                            f"technologies {list(tech_configs.keys())}"
+                        )
+
+                        raise ValueError(msg)
+                    # If just one technology produces the commodity, connect that technology to
+                    # the finance model
+                    if len(techs_producing_commodity) == 1:
+                        self.plant.connect(
+                            f"{techs_producing_commodity[0]}.rated_{primary_commodity_type}_production",
+                            f"finance_subgroup_{group_id}.rated_{primary_commodity_type}_production",
+                        )
+                        self.plant.connect(
+                            f"{techs_producing_commodity[0]}.capacity_factor",
+                            f"finance_subgroup_{group_id}.{primary_commodity_type}_capacity_factor",
+                        )
+                    # ESG TODO: finish this part
+                    # else:
+                    #     for tech in techs_producing_commodity:
+
+                    # If multiple technologies produce the specified commodity,
+                    # connect those technologies to a combiner
+                    # Exclude storage technologies to avoid double counting
+
+                # Loop through technologies and connect electricity outputs to the ExecComp
+                # Only connect if the technology is included in at least one commodity's stackup
+                # and in this finance group
 
                 # Only connect technologies that are included in the finance stackup
                 for tech_name in tech_configs.keys():
@@ -1241,6 +1325,86 @@ class H2IntegrateModel:
             self.setup_has_been_called = True
 
         self.prob.run_driver()
+
+    def get_tech_commodity(self, tech_name: str, performance_model_name: str, get_units=False):
+        commodity = getattr(
+            self.plant.__getattribute__(tech_name).__getattribute__(performance_model_name),
+            "commodity",
+            "",
+        )
+        if commodity != "":
+            # If the technology has a 'commodity' attribute, check that the commodity stream
+            # is valid
+            if get_units:
+                rate_units = getattr(
+                    self.plant.__getattribute__(tech_name).__getattribute__(performance_model_name),
+                    "commodity_rate_units",
+                    "",
+                )
+                amount_units = getattr(
+                    self.plant.__getattribute__(tech_name).__getattribute__(performance_model_name),
+                    "commodity_amount_units",
+                    "",
+                )
+                return commodity, rate_units, amount_units
+            return commodity
+
+        # If the technology doesn't have a commodity attribute (like a generic combiner)
+        # Get the commodity information from the tech config
+        perf_config = (
+            self.technology_config["technologies"]
+            .get(tech_name, {})
+            .get("model_inputs", {})
+            .get("performance_parameters", {})
+        )
+        shared_config = (
+            self.technology_config["technologies"]
+            .get(tech_name, {})
+            .get("model_inputs", {})
+            .get("shared_parameters", {})
+        )
+
+        combo_config = perf_config | shared_config
+        if "commodity" in combo_config:
+            if get_units:
+                return (
+                    combo_config["commodity"],
+                    combo_config.get("commodity_rate_units", None),
+                    combo_config.get("commodity_amount_units", None),
+                )
+            return combo_config["commodity"]
+
+        if get_units:
+            return None, None, None
+        return None
+
+    def check_valid_commodity(
+        self, tech_name: str, performance_model_name: str, commodity_name: str
+    ):
+        commodity = self.get_tech_commodity(tech_name, performance_model_name)
+        if commodity is None:
+            msg = (
+                f"The {performance_model_name} model used in technology group {tech_name} "
+                f"does not have a defined commodity."
+            )
+            raise ValueError(msg)
+        if isinstance(commodity, str):
+            if commodity == commodity_name:
+                return True
+            valid_commodity_msg = (
+                f"The commodity for the {performance_model_name} model is {commodity}."
+            )
+        if isinstance(commodity, list):
+            if commodity_name in commodity:
+                return True
+            valid_commodity_msg = (
+                f"Valid commodities for the {performance_model_name} model are {commodity}."
+            )
+        msg = (
+            f"{commodity_name} is not a valid commodity for the performance model "
+            f"{performance_model_name} of the technology group {tech_name}. {valid_commodity_msg}"
+        )
+        raise ValueError(msg)
 
     def post_process(self, summarize_sql=False, show_plots=False):
         """
