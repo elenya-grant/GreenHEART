@@ -16,7 +16,8 @@ class GenericSummerPerformanceConfig(BaseConfig):
     """
 
     commodity: str = field(converter=(str.lower, str.strip))
-    commodity_units: str = field()
+    commodity_rate_units: str = field()
+    commodity_amount_units: str = field()
     operation_mode: str = field(
         default="production",
         converter=(str.lower, str.strip),
@@ -40,35 +41,48 @@ class GenericSummerPerformanceModel(om.ExplicitComponent):
         )
 
         n_timesteps = int(self.options["plant_config"]["plant"]["simulation"]["n_timesteps"])
+        dt = self.options["plant_config"]["plant"]["simulation"]["dt"]
         plant_life = int(self.options["plant_config"]["plant"]["plant_life"])
-
-        if self.config.commodity == "electricity":
-            # NOTE: this should be updated in overhaul required for flexible dt
-            # and flexible simulation length
-            summed_units = f"{self.config.commodity_units}*h/year"
-        else:
-            summed_units = f"{self.config.commodity_units}*h/year"
+        hours_per_year = 8760
+        # hours simulated is the number of hours in a simulation
+        hours_simulated = (dt / 3600) * n_timesteps
+        # fraction_of_year_simulated is the ratio of simulation length to length of year
+        # and may be used to estimate annual performance from simulation performance
+        self.fraction_of_year_simulated = hours_simulated / hours_per_year
 
         self.add_input(
             f"{self.config.commodity}_in",
             val=0.0,
             shape=n_timesteps,
-            units=self.config.commodity_units,
+            units=self.config.commodity_rate_units,
         )
 
         if self.config.operation_mode == "consumption":
             self.add_output(
                 f"total_{self.config.commodity}_consumed",
                 val=0.0,
-                shape=plant_life,
-                units=summed_units,
+                # shape=plant_life,
+                units=self.config.commodity_amount_units,
             )
+            self.add_output(
+                f"annual_{self.config.commodity}_consumed",
+                val=0.0,
+                shape=plant_life,
+                units=f"{self.config.commodity_amount_units}/yr",
+            )
+
         else:  # production mode (default)
             self.add_output(
                 f"total_{self.config.commodity}_produced",
                 val=0.0,
+                # shape=1,
+                units=self.config.commodity_amount_units,
+            )
+            self.add_output(
+                f"annual_{self.config.commodity}_produced",
+                val=0.0,
                 shape=plant_life,
-                units=summed_units,
+                units=f"{self.config.commodity_amount_units}/yr",
             )
 
     def compute(self, inputs, outputs):
@@ -76,7 +90,13 @@ class GenericSummerPerformanceModel(om.ExplicitComponent):
             outputs[f"total_{self.config.commodity}_consumed"] = sum(
                 inputs[f"{self.config.commodity}_in"]
             )
+            outputs[f"annual_{self.config.commodity}_consumed"] = sum(
+                inputs[f"{self.config.commodity}_in"]
+            ) * (1 / self.fraction_of_year_simulated)
         else:  # production mode (default)
             outputs[f"total_{self.config.commodity}_produced"] = sum(
                 inputs[f"{self.config.commodity}_in"]
             )
+            outputs[f"annual_{self.config.commodity}_produced"] = sum(
+                inputs[f"{self.config.commodity}_in"]
+            ) * (1 / self.fraction_of_year_simulated)

@@ -65,7 +65,8 @@ technologies:
     model_inputs:
       performance_parameters:
         commodity: "electricity"
-        commodity_units: "kW"
+        commodity_rate_units: "kW"
+        commodity_amount_units: "kW*h"
       dispatch_rule_parameters:
         commodity_name: "electricity"
         commodity_storage_units: "kW"

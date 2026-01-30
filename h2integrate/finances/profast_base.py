@@ -503,10 +503,8 @@ class ProFastBase(om.ExplicitComponent):
         """Set up component inputs and outputs based on plant and technology configurations."""
         # Determine commodity units
         if self.options["commodity_type"] == "electricity":
-            commodity_units = "kW*h/year"
             self.price_units = "USD/(kW*h)"
         else:
-            commodity_units = "kg/year"
             self.price_units = "USD/kg"
 
         # Construct output name based on commodity and optional description
@@ -527,13 +525,31 @@ class ProFastBase(om.ExplicitComponent):
         if self.options["commodity_type"] == "co2":
             self.add_input("co2_capture_kgpy", val=0.0, units="kg/year", require_connection=True)
         else:
+            # self.add_input(
+            #     f"total_{self.options['commodity_type']}_produced",
+            #     val=-1.0,
+            #     units=commodity_units,
+            #     # shape=plant_life,
+            #     shape_by_conn=True,
+            #     require_connection=True,
+            # )
             self.add_input(
-                f"total_{self.options['commodity_type']}_produced",
+                f"{self.options['commodity_type']}_capacity_factor",
                 val=-1.0,
-                units=commodity_units,
-                shape=plant_life,
-                # shape_by_conn=True,
+                # units=commodity_units,
+                # shape=plant_life,
+                shape_by_conn=True,
                 require_connection=True,
+                units_by_conn=True,
+            )
+            self.add_input(
+                f"rated_{self.options['commodity_type']}_production",
+                val=-1.0,
+                # units=commodity_units,
+                # shape=plant_life,
+                shape_by_conn=True,
+                require_connection=True,
+                units_by_conn=True,
             )
 
         # Add inputs for CapEx, OpEx, and variable OpEx for each technology
@@ -543,6 +559,12 @@ class ProFastBase(om.ExplicitComponent):
             self.add_input(f"capex_adjusted_{tech}", val=0.0, units="USD")
             self.add_input(f"opex_adjusted_{tech}", val=0.0, units="USD/year")
             self.add_input(f"varopex_adjusted_{tech}", val=0.0, shape=plant_life, units="USD/year")
+
+            # TODO: remove below logic once feedstocks are updated to use PerformanceModelBaseClass
+            if "feedstock" not in tech:
+                self.add_input(
+                    f"{tech}_replacement_schedule", val=0.0, shape=plant_life, units="unitless"
+                )
 
             # Include electrolyzer replacement time if applicable
             if tech.startswith("electrolyzer"):
