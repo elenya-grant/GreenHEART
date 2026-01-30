@@ -13,7 +13,6 @@ from h2integrate.core.utilities import (
     create_xdsm_from_config,
 )
 from h2integrate.finances.finances import AdjustedCapexOpexComp
-from h2integrate.core.resource_summer import ElectricitySumComp
 from h2integrate.core.supported_models import supported_models, is_electricity_producer
 from h2integrate.core.inputs.validation import load_tech_yaml, load_plant_yaml, load_driver_yaml
 from h2integrate.core.pose_optimization import PoseOptimization
@@ -735,13 +734,14 @@ class H2IntegrateModel:
             if commodity_stream is not None:
                 # get the generic summer model
                 commodity_summer_model = self.supported_models.get("summer")
-                if "combiner" in commodity_stream or "splitter" in commodity_stream:
+                if "summer" in commodity_stream:
+                    # if "combiner" in commodity_stream or "splitter" in commodity_stream:
                     # combiners and splitters have the same tech config as the production summer,
                     # so just use their config if the commodity stream is a combiner or splitter
-                    commodity_summer_config = self.technology_config["technologies"][
-                        commodity_stream
-                    ]
-                else:
+                    # commodity_summer_config = self.technology_config["technologies"][
+                    #     commodity_stream
+                    # ]
+                    # else:
                     # create the input dictionary for the production summer based
                     # on the commodity type
                     commodity_summer_config = {
@@ -757,20 +757,20 @@ class H2IntegrateModel:
                             }
                         }
                     }
-                # create the commodity production summer model
-                commodity_summer = commodity_summer_model(
-                    driver_config=self.driver_config,
-                    plant_config=self.plant_config,
-                    tech_config=commodity_summer_config,
-                )
-                # add the production summer as a subsystem
-                finance_subgroup.add_subsystem(f"{commodity}_sum", commodity_summer)
+                    # create the commodity production summer model
+                    commodity_summer = commodity_summer_model(
+                        driver_config=self.driver_config,
+                        plant_config=self.plant_config,
+                        tech_config=commodity_summer_config,
+                    )
+                    # add the production summer as a subsystem
+                    finance_subgroup.add_subsystem(f"{commodity}_sum", commodity_summer)
 
-            if commodity_stream is None and commodity == "electricity":
-                finance_subgroup.add_subsystem(
-                    "electricity_sum",
-                    ElectricitySumComp(plant_config=self.plant_config, tech_configs=tech_configs),
-                )
+            # if commodity_stream is None and commodity == "electricity":
+            #     finance_subgroup.add_subsystem(
+            #         "electricity_sum",
+            #         ElectricitySumComp(plant_config=self.plant_config, tech_configs=tech_configs),
+            #     )
 
             # Add adjusted capex/opex
             adjusted_capex_opex_comp = AdjustedCapexOpexComp(
@@ -1063,10 +1063,11 @@ class H2IntegrateModel:
                 commodity_stream = group_configs.get("commodity_stream")
                 if commodity_stream is not None:
                     # connect commodity stream output to summer input
-                    self.plant.connect(
-                        f"{commodity_stream}.{primary_commodity_type}_out",
-                        f"finance_subgroup_{group_id}.{primary_commodity_type}_sum.{primary_commodity_type}_in",
-                    )
+                    # self.plant.connect(
+                    #     f"{commodity_stream}.{primary_commodity_type}_out",
+                    #     f"finance_subgroup_{group_id}.{primary_commodity_type}_sum."
+                    #     f"{primary_commodity_type}_in",
+                    # )
                     # NOTE: this wont be compatible with co2 in the finance models
                     # because its expected to have a different name
                     # connect summer output to finance model
