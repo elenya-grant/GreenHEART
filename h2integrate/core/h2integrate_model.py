@@ -949,7 +949,7 @@ class H2IntegrateModel:
                     pass
                 else:
                     connection_component = self.supported_models[transport_type](
-                        transport_item=transport_item
+                        transport_item=transport_item, plant_config=self.plant_config
                     )
 
                     # Add the connection component to the model
@@ -982,6 +982,22 @@ class H2IntegrateModel:
                         f"{source_tech}.{transport_item}_out",
                         f"{connection_name}.{transport_item}_in",
                     )
+                    self.plant.connect(
+                        f"{source_tech}.rated_{transport_item}_production",
+                        f"{connection_name}.rated_{transport_item}_production_in",
+                    )
+                    self.plant.connect(
+                        f"{source_tech}.total_{transport_item}_produced",
+                        f"{connection_name}.total_{transport_item}_produced_in",
+                    )
+                    self.plant.connect(
+                        f"{source_tech}.annual_{transport_item}_produced",
+                        f"{connection_name}.annual_{transport_item}_produced_in",
+                    )
+                    self.plant.connect(
+                        f"{source_tech}.capacity_factor",
+                        f"{connection_name}.capacity_factor_in",
+                    )
 
                 # Check if the transport type is a combiner
                 if "combiner" in dest_tech:
@@ -996,6 +1012,22 @@ class H2IntegrateModel:
                     self.plant.connect(
                         f"{connection_name}.{transport_item}_out",
                         f"{dest_tech}.{transport_item}_in{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.annual_{transport_item}_produced_out",
+                        f"{dest_tech}.annual_{transport_item}_produced{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.total_{transport_item}_produced_out",
+                        f"{dest_tech}.total_{transport_item}_produced{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.capacity_factor_out",
+                        f"{dest_tech}.capacity_factor{combiner_counts[dest_tech]}",
+                    )
+                    self.plant.connect(
+                        f"{connection_name}.rated_{transport_item}_production_out",
+                        f"{dest_tech}.rated_{transport_item}_production{combiner_counts[dest_tech]}",
                     )
 
                 elif "storage" in dest_tech:
@@ -1099,10 +1131,12 @@ class H2IntegrateModel:
                     # NOTE: this wont be compatible with co2 in the finance models
                     # because its expected to have a different name
                     # connect summer output to finance model
+
                     self.plant.connect(
-                        f"finance_subgroup_{group_id}.{primary_commodity_type}_sum.total_{primary_commodity_type}_produced",
+                        f"{commodity_stream}.annual_{primary_commodity_type}_produced",
                         f"finance_subgroup_{group_id}.total_{primary_commodity_type}_produced",
                     )
+
                     self.plant.connect(
                         f"{commodity_stream}.capacity_factor",
                         f"finance_subgroup_{group_id}.{commodity_stream}_capacity_factor",

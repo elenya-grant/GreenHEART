@@ -542,7 +542,7 @@ class ProFastBase(om.ExplicitComponent):
             self.add_input(
                 f"{self.options['commodity_stream']}_rated_{self.options['commodity_type']}_production",
                 val=-1.0,
-                units="kg/d",
+                units="kW" if self.options["commodity_type"] == "electricity" else "kg/h",
                 require_connection=True,
             )
             self.add_input(
@@ -645,9 +645,12 @@ class ProFastBase(om.ExplicitComponent):
         )
 
         if self.options["commodity_type"] != "co2" and self.use_lifetime_performance:
-            capacity = inputs[
-                f"{self.options['commodity_stream']}_rated_{self.options['commodity_type']}_production"
-            ][0]
+            capacity = (
+                inputs[
+                    f"{self.options['commodity_stream']}_rated_{self.options['commodity_type']}_production"
+                ][0]
+                * 24
+            )  # convert to units/d from units/h.
 
             total_production = inputs[f"total_{self.options['commodity_type']}_produced"][0]
             utilization = dict(
