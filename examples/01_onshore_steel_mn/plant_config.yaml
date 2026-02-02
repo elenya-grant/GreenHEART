@@ -26,7 +26,7 @@ technology_interconnections: [
   ["combiner","battery","electricity", "cable"],
   ["battery", "electrolyzer", "electricity", "cable"],
   ["electrolyzer", "h2_storage", "hydrogen", "pipe"],
-  ["finance_subgroup_hydrogen", "steel", ["LCOH_delivered", "LCOH"]],
+  ["finance_subgroup_h2_generic", "steel", ["LCOH_delivered", "LCOH"]],
   ["combiner", "steel", "electricity", "cable"],
   # etc
 ]
@@ -74,11 +74,23 @@ finance_parameters:
       commodity: "electricity"
       finance_groups: ["profast_model"]
       technologies: ["wind", "solar", "battery"]
-    hydrogen:
+    h2_elec:
+      commodity: "hydrogen"
+      commodity_desc: "produced"
+      commodity_stream: "electrolyzer"
+      finance_groups: ["profast_model"]
+      technologies: ["wind", "solar", "battery", "electrolyzer", "h2_storage"]
+    h2_generic:
       commodity: "hydrogen"
       commodity_desc: "delivered"
       finance_groups: ["profast_model"]
       technologies: ["wind", "solar", "battery", "electrolyzer", "h2_storage"]
+    # h2s:
+    #   commodity: "hydrogen"
+    #   commodity_desc: "stored"
+    #   commoodity_stream: "h2_storage"
+    #   finance_groups: ["profast_model"]
+    #   technologies: ["wind", "solar", "battery", "electrolyzer", "h2_storage"]
     steel:
       commodity: "steel"
       finance_groups: ["steel"]

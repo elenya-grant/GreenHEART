@@ -33,8 +33,15 @@ class PassThroughOpenLoopController(ControllerBaseClass):
             desc=f"{self.config.commodity_name} input timeseries from production to storage",
         )
 
+        # self.add_output(
+        #     f"{self.config.commodity_name}_out",
+        #     copy_shape=f"{self.config.commodity_name}_in",
+        #     units=self.config.commodity_units,
+        #     desc=f"{self.config.commodity_name} output timeseries from plant after storage",
+        # )
+
         self.add_output(
-            f"{self.config.commodity_name}_out",
+            f"{self.config.commodity_name}_controller_out",
             copy_shape=f"{self.config.commodity_name}_in",
             units=self.config.commodity_units,
             desc=f"{self.config.commodity_name} output timeseries from plant after storage",

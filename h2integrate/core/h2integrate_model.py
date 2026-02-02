@@ -761,6 +761,38 @@ class H2IntegrateModel:
                 # add the production summer as a subsystem
                 finance_subgroup.add_subsystem(f"{commodity}_sum", commodity_summer)
 
+            else:
+                if (
+                    any("electrolyzer" in t_name for t_name in tech_names)
+                    and commodity == "hydrogen"
+                ):
+                    commodity_stream = [
+                        t_name for t_name in tech_names if "electrolyzer" in t_name
+                    ][0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+                if any("geo_h2" in t_name for t_name in tech_names) and commodity == "hydrogen":
+                    commodity_stream = [t_name for t_name in tech_names if "geo_h2" in t_name][0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+                if any("ammonia" in t_name for t_name in tech_names) and commodity == "ammonia":
+                    commodity_stream = [t_name for t_name in tech_names if "ammonia" in t_name][0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+                if commodity == "co2":
+                    doc_tech = [t_name for t_name in tech_names if "doc" in t_name]
+                    oae_tech = [t_name for t_name in tech_names if "oae" in t_name]
+                    if len(doc_tech) > 0:
+                        commodity_stream = doc_tech[0]
+                    if len(oae_tech) > 0:
+                        commodity_stream = oae_tech[0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+                if any("methanol" in t_name for t_name in tech_names) and commodity == "methanol":
+                    commodity_stream = [t_name for t_name in tech_names if "methanol" in t_name][0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+                if any("nitrogen" in t_name for t_name in tech_names) and commodity == "nitrogen":
+                    commodity_stream = [
+                        t_name for t_name in tech_names if "air_separator" in t_name
+                    ][0]
+                    finance_subgroups[subgroup_name].update({"commodity_stream": commodity_stream})
+
             if commodity_stream is None and commodity == "electricity":
                 finance_subgroup.add_subsystem(
                     "electricity_sum",
@@ -1059,10 +1091,11 @@ class H2IntegrateModel:
                 commodity_stream = group_configs.get("commodity_stream")
                 if commodity_stream is not None:
                     # connect commodity stream output to summer input
-                    self.plant.connect(
-                        f"{commodity_stream}.{primary_commodity_type}_out",
-                        f"finance_subgroup_{group_id}.{primary_commodity_type}_sum.{primary_commodity_type}_in",
-                    )
+                    # self.plant.connect(
+                    #     f"{commodity_stream}.{primary_commodity_type}_out",
+                    #     f"finance_subgroup_{group_id}.
+                    # {primary_commodity_type}_sum.{primary_commodity_type}_in",
+                    # )
                     # NOTE: this wont be compatible with co2 in the finance models
                     # because its expected to have a different name
                     # connect summer output to finance model
@@ -1070,16 +1103,14 @@ class H2IntegrateModel:
                         f"finance_subgroup_{group_id}.{primary_commodity_type}_sum.total_{primary_commodity_type}_produced",
                         f"finance_subgroup_{group_id}.total_{primary_commodity_type}_produced",
                     )
-                    # Temporary for electrolyzer lifetime logic
-                    if primary_commodity_type == "hydrogen" and "electrolyzer" in commodity_stream:
-                        self.plant.connect(
-                            f"{commodity_stream}.capacity_factor",
-                            f"finance_subgroup_{group_id}.{commodity_stream}_capacity_factor",
-                        )
-                        self.plant.connect(
-                            f"{commodity_stream}.rated_hydrogen_production",
-                            f"finance_subgroup_{group_id}.{commodity_stream}_rated_hydrogen_production",
-                        )
+                    self.plant.connect(
+                        f"{commodity_stream}.capacity_factor",
+                        f"finance_subgroup_{group_id}.{commodity_stream}_capacity_factor",
+                    )
+                    self.plant.connect(
+                        f"{commodity_stream}.rated_{primary_commodity_type}_production",
+                        f"finance_subgroup_{group_id}.{commodity_stream}_rated_{primary_commodity_type}_production",
+                    )
 
                 # if commodity stream was not specified, follow existing logic
                 else:
@@ -1127,11 +1158,10 @@ class H2IntegrateModel:
                         f"finance_subgroup_{group_id}.cost_year_{tech_name}",
                     )
 
-                    if "electrolyzer" in tech_name:
-                        self.plant.connect(
-                            f"{tech_name}.replacement_schedule",
-                            f"finance_subgroup_{group_id}.{tech_name}_replacement_schedule",
-                        )
+                    self.plant.connect(
+                        f"{tech_name}.replacement_schedule",
+                        f"finance_subgroup_{group_id}.{tech_name}_replacement_schedule",
+                    )
 
                     if commodity_stream is None:
                         if "electrolyzer" in tech_name:
@@ -1156,11 +1186,27 @@ class H2IntegrateModel:
                                     f"{tech_name}.annual_hydrogen_produced",
                                     f"finance_subgroup_{group_id}.total_hydrogen_produced",
                                 )
+                                self.plant.connect(
+                                    f"{tech_name}.capacity_factor",
+                                    f"finance_subgroup_{group_id}.{tech_name}_capacity_factor",
+                                )
+                                self.plant.connect(
+                                    f"{tech_name}.rated_hydrogen_production",
+                                    f"finance_subgroup_{group_id}.{tech_name}_rated_hydrogen_production",
+                                )
 
                         if "ammonia" in tech_name and primary_commodity_type == "ammonia":
                             self.plant.connect(
                                 f"{tech_name}.annual_ammonia_produced",
                                 f"finance_subgroup_{group_id}.total_ammonia_produced",
+                            )
+                            self.plant.connect(
+                                f"{tech_name}.capacity_factor",
+                                f"finance_subgroup_{group_id}.{tech_name}_capacity_factor",
+                            )
+                            self.plant.connect(
+                                f"{tech_name}.rated_hydrogen_production",
+                                f"finance_subgroup_{group_id}.{tech_name}_rated_hydrogen_production",
                             )
 
                         if (
@@ -1170,17 +1216,41 @@ class H2IntegrateModel:
                                 f"{tech_name}.co2_capture_mtpy",
                                 f"finance_subgroup_{group_id}.co2_capture_kgpy",
                             )
+                            self.plant.connect(
+                                f"{tech_name}.capacity_factor",
+                                f"finance_subgroup_{group_id}.{tech_name}_capacity_factor",
+                            )
+                            self.plant.connect(
+                                f"{tech_name}.rated_co2_production",
+                                f"finance_subgroup_{group_id}.{tech_name}_rated_co2_production",
+                            )
 
                     if "methanol" in tech_name and primary_commodity_type == "methanol":
                         self.plant.connect(
                             f"{tech_name}.annual_methanol_produced",
                             f"finance_subgroup_{group_id}.total_methanol_produced",
                         )
+                        self.plant.connect(
+                            f"{tech_name}.capacity_factor",
+                            f"finance_subgroup_{group_id}.{tech_name}_capacity_factor",
+                        )
+                        self.plant.connect(
+                            f"{tech_name}.rated_methanol_production",
+                            f"finance_subgroup_{group_id}.{tech_name}_rated_methanol_production",
+                        )
 
                     if "air_separator" in tech_name and primary_commodity_type == "nitrogen":
                         self.plant.connect(
                             f"{tech_name}.annual_nitrogen_produced",
                             f"finance_subgroup_{group_id}.total_nitrogen_produced",
+                        )
+                        self.plant.connect(
+                            f"{tech_name}.capacity_factor",
+                            f"finance_subgroup_{group_id}.{tech_name}_capacity_factor",
+                        )
+                        self.plant.connect(
+                            f"{tech_name}.rated_nitrogen_production",
+                            f"finance_subgroup_{group_id}.{tech_name}_rated_nitrogen_production",
                         )
 
         self.plant.options["auto_order"] = True

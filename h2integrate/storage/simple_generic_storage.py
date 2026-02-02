@@ -1,7 +1,7 @@
-import openmdao.api as om
 from attrs import field, define
 
 from h2integrate.core.utilities import BaseConfig, merge_shared_inputs
+from h2integrate.core.model_baseclasses import PerformanceModelBaseClass
 
 
 @define(kw_only=True)
@@ -10,15 +10,10 @@ class SimpleGenericStorageConfig(BaseConfig):
     commodity_units: str = field()  # TODO: update to commodity_rate_units
 
 
-class SimpleGenericStorage(om.ExplicitComponent):
+class SimpleGenericStorage(PerformanceModelBaseClass):
     """
     Simple generic storage model.
     """
-
-    def initialize(self):
-        self.options.declare("tech_config", types=dict)
-        self.options.declare("plant_config", types=dict)
-        self.options.declare("driver_config", types=dict)
 
     def setup(self):
         n_timesteps = self.options["plant_config"]["plant"]["simulation"]["n_timesteps"]
@@ -26,9 +21,15 @@ class SimpleGenericStorage(om.ExplicitComponent):
             merge_shared_inputs(self.options["tech_config"]["model_inputs"], "performance"),
             strict=False,
         )
-        commodity_name = self.config.commodity_name
-        commodity_units = self.config.commodity_units
-        self.add_input(f"{commodity_name}_in", val=0.0, shape=n_timesteps, units=commodity_units)
+        self.commodity = self.config.commodity_name
+        self.commodity_rate_units = self.config.commodity_units
+        self.commodity_amount_units = f"({self.config.commodity_units})*h"
+
+        super().setup()
+
+        self.add_input(
+            f"{self.commodity}_in", val=0.0, shape=n_timesteps, units=self.commodity_rate_units
+        )
 
     def compute(self, inputs, outputs):
         pass

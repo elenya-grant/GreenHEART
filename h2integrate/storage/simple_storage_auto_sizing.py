@@ -1,8 +1,8 @@
 import numpy as np
-import openmdao.api as om
 from attrs import field, define
 
 from h2integrate.core.utilities import BaseConfig, merge_shared_inputs
+from h2integrate.core.model_baseclasses import PerformanceModelBaseClass
 
 
 @define(kw_only=True)
@@ -22,7 +22,7 @@ class StorageSizingModelConfig(BaseConfig):
     demand_profile: int | float | list = field(default=0.0)
 
 
-class StorageAutoSizingModel(om.ExplicitComponent):
+class StorageAutoSizingModel(PerformanceModelBaseClass):
     """Performance model that calculates the storage charge rate and capacity needed
     to either:
 
@@ -30,9 +30,9 @@ class StorageAutoSizingModel(om.ExplicitComponent):
     2. try to meet the commodity demand with the given commodity production profile.
 
     Inputs:
-        {commodity_name}_in (float): Input commodity flow timeseries (e.g., hydrogen production).
+        {self.commodity}_in (float): Input commodity flow timeseries (e.g., hydrogen production).
             - Units: Defined in `commodity_units` (e.g., "kg/h").
-        {commodity_name}_demand_profile (float): Demand profile of commodity.
+        {self.commodity}_demand_profile (float): Demand profile of commodity.
             - Units: Defined in `commodity_units` (e.g., "kg/h").
 
     Outputs:
@@ -42,65 +42,61 @@ class StorageAutoSizingModel(om.ExplicitComponent):
             - Units: Defined in `commodity_units` (e.g., "kg/h").
     """
 
-    def initialize(self):
-        self.options.declare("driver_config", types=dict)
-        self.options.declare("plant_config", types=dict)
-        self.options.declare("tech_config", types=dict)
-
     def setup(self):
         self.config = StorageSizingModelConfig.from_dict(
             merge_shared_inputs(self.options["tech_config"]["model_inputs"], "performance"),
             strict=False,
         )
 
+        # self.n_timesteps = self.options["plant_config"]["plant"]["simulation"]["n_timesteps"]
+
+        self.commodity = self.config.commodity_name
+        self.commodity_rate_units = self.config.commodity_units
+        self.commodity_amount_units = f"({self.config.commodity_units})*h"
+
         super().setup()
 
-        n_timesteps = self.options["plant_config"]["plant"]["simulation"]["n_timesteps"]
-
-        commodity_name = self.config.commodity_name
-
         self.add_input(
-            f"{commodity_name}_demand_profile",
-            units=f"{self.config.commodity_units}",
+            f"{self.commodity}_demand_profile",
+            units=self.commodity_rate_units,
             val=self.config.demand_profile,
-            shape=n_timesteps,
-            desc=f"{commodity_name} demand profile timeseries",
+            shape=self.n_timesteps,
+            desc=f"{self.commodity} demand profile timeseries",
         )
 
         self.add_input(
-            f"{commodity_name}_in",
+            f"{self.commodity}_in",
             shape_by_conn=True,
-            units=f"{self.config.commodity_units}",
-            desc=f"{commodity_name} input timeseries from production to storage",
+            units=self.commodity_rate_units,
+            desc=f"{self.commodity} input timeseries from production to storage",
         )
 
         self.add_output(
             "max_capacity",
             val=0.0,
             shape=1,
-            units=f"({self.config.commodity_units})*h",
+            units=self.commodity_amount_units,
         )
 
         self.add_output(
             "max_charge_rate",
             val=0.0,
             shape=1,
-            units=f"{self.config.commodity_units}",
+            units=self.commodity_rate_units,
         )
 
     def compute(self, inputs, outputs):
-        commodity_name = self.config.commodity_name
-        storage_max_fill_rate = np.max(inputs[f"{commodity_name}_in"])
+        storage_max_fill_rate = np.max(inputs[f"{self.commodity}_in"])
 
         ########### get storage size ###########
-        if np.sum(inputs[f"{commodity_name}_demand_profile"]) > 0:
-            commodity_demand = inputs[f"{commodity_name}_demand_profile"]
+        if np.sum(inputs[f"{self.commodity}_demand_profile"]) > 0:
+            commodity_demand = inputs[f"{self.commodity}_demand_profile"]
         else:
             commodity_demand = np.mean(
-                inputs[f"{commodity_name}_in"]
+                inputs[f"{self.commodity}_in"]
             )  # TODO: update demand based on end-use needs
 
-        commodity_production = inputs[f"{commodity_name}_in"]
+        commodity_production = inputs[f"{self.commodity}_in"]
 
         # TODO: SOC is just an absolute value and is not a percentage. Ideally would calculate as shortfall in future.
         commodity_storage_soc = []
@@ -124,3 +120,4 @@ class StorageAutoSizingModel(om.ExplicitComponent):
 
         outputs["max_charge_rate"] = storage_max_fill_rate
         outputs["max_capacity"] = commodity_storage_capacity_kg
+        outputs[f"rated_{self.commodity}_production"] = storage_max_fill_rate
