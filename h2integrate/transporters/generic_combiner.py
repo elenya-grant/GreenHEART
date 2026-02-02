@@ -37,26 +37,71 @@ class GenericCombinerPerformanceModel(om.ExplicitComponent):
             merge_shared_inputs(self.options["tech_config"]["model_inputs"], "performance")
         )
 
-        n_timesteps = int(self.options["plant_config"]["plant"]["simulation"]["n_timesteps"])
+        self.commodity = self.config.commodity
+        self.commodity_rate_units = self.config.commodity_units
+        self.commodity_amount_units = f"({self.config.commodity_units})*h"
 
-        for i in range(1, self.config.in_streams + 1):
-            self.add_input(
-                f"{self.config.commodity}_in{i}",
-                val=0.0,
-                shape=n_timesteps,
-                units=self.config.commodity_units,
-            )
+        self.n_timesteps = self.options["plant_config"]["plant"]["simulation"]["n_timesteps"]
+        self.dt = self.options["plant_config"]["plant"]["simulation"]["dt"]
+        self.plant_life = int(self.options["plant_config"]["plant"]["plant_life"])
+
+        variables_to_units = {
+            f"annual_{self.commodity}_produced": {
+                "units": f"({self.commodity_amount_units})/year",
+                "shape": self.plant_life,
+            },
+            f"rated_{self.commodity}_production": {"units": self.commodity_rate_units, "shape": 1},
+            f"total_{self.commodity}_produced": {"units": self.commodity_amount_units, "shape": 1},
+            "capacity_factor": {"units": "unitless", "shape": self.plant_life},
+            f"{self.commodity}_in": {"units": self.commodity_rate_units, "shape": self.n_timesteps},
+        }
+
+        for var_name, var_input_info in variables_to_units.items():
+            if var_name != f"{self.commodity}_in":
+                self.add_output(
+                    f"{var_name}",
+                    val=0.0,
+                    shape=var_input_info["shape"],
+                    units=var_input_info["units"],
+                )
+
+            for i in range(1, self.config.in_streams + 1):
+                self.add_input(
+                    f"{var_name}{i}",
+                    val=0.0,
+                    shape=var_input_info["shape"],
+                    units=var_input_info["units"],
+                )
 
         self.add_output(
-            f"{self.config.commodity}_out",
+            f"{self.commodity}_out",
             val=0.0,
-            shape=n_timesteps,
-            units=self.config.commodity_units,
+            shape=self.n_timesteps,
+            units=self.commodity_rate_units,
         )
 
     def compute(self, inputs, outputs):
-        total = 0.0
+        combined_profile = 0.0
+        total_capacity = 0.0
+        cf_weights = 0.0
+        annual_production = 0.0
+        total_production = 0.0
         for key, value in inputs.items():
             if "_in" in key:
-                total = total + value
-        outputs[f"{self.config.commodity}_out"] = total
+                combined_profile = combined_profile + value
+            if "annual_" in key:
+                annual_production = annual_production + value
+            if "total_" in key:
+                total_production = total_production + value
+            if "rated_" in key:
+                total_capacity = total_capacity + value
+            if "capacity_factor" in key:
+                tech_number = key.split("capacity_factor")[-1]
+                weighted_cf = value * inputs[f"rated_{self.commodity}_production{tech_number}"]
+                cf_weights = cf_weights + weighted_cf
+
+        outputs[f"{self.commodity}_out"] = combined_profile
+        outputs[f"annual_{self.commodity}_produced"] = annual_production
+        outputs[f"total_{self.commodity}_produced"] = total_production
+        outputs[f"rated_{self.commodity}_production"] = total_capacity
+        outputs["capacity_factor"] = cf_weights / outputs[f"rated_{self.commodity}_production"]

@@ -59,7 +59,9 @@ class PassThroughOpenLoopController(ControllerBaseClass):
         """
 
         # Assign the input to the output
-        outputs[f"{self.config.commodity_name}_out"] = inputs[f"{self.config.commodity_name}_in"]
+        outputs[f"{self.config.commodity_name}_controller_out"] = inputs[
+            f"{self.config.commodity_name}_in"
+        ]
 
     def setup_partials(self):
         """
@@ -80,7 +82,7 @@ class PassThroughOpenLoopController(ControllerBaseClass):
         # Declare partials sparsely for all elements as an identity matrix
         # (diagonal elements are 1.0, others are 0.0)
         self.declare_partials(
-            of=f"{self.config.commodity_name}_out",
+            of=f"{self.config.commodity_name}_controller_out",
             wrt=f"{self.config.commodity_name}_in",
             rows=np.arange(size),
             cols=np.arange(size),
