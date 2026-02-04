@@ -87,9 +87,9 @@ class GenericCombinerPerformanceModel(om.ExplicitComponent):
         for key, value in inputs.items():
             if "_in" in key:
                 total_out = total_out + value
-            if "rated_" in key:
+            if key.startswith("rated_"):
                 total_rated = total_rated + value
-            if "capacity_factor" in key:
+            if key.endswith("_capacity_factor"):
                 stream_number = key.split("capacity_factor")[-1]
                 rated_capacity = inputs[f"rated_{self.config.commodity}_production{stream_number}"]
                 weighted_cf = weighted_cf + (value * rated_capacity)

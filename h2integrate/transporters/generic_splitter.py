@@ -82,11 +82,26 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
             additional_cls_name=self.__class__.__name__,
         )
 
+        int(self.options["plant_config"]["plant"]["simulation"]["n_timesteps"])
+        plant_life = int(self.options["plant_config"]["plant"]["plant_life"])
+
         self.add_input(
             f"{self.config.commodity}_in",
             val=0.0,
             shape_by_conn=True,
             units=self.config.commodity_units,
+        )
+        self.add_input(
+            f"rated_{self.config.commodity}_production",
+            val=0.0,
+            shape=1,
+            units=self.config.commodity_units,
+        )
+        self.add_input(
+            f"{self.config.commodity}_capacity_factor",
+            val=0.0,
+            shape=plant_life,
+            units="unitless",
         )
 
         split_mode = self.config.split_mode
@@ -121,6 +136,32 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
             desc=f"{self.config.commodity} output to the second technology",
         )
 
+        self.add_output(
+            f"rated_{self.config.commodity}_production1",
+            val=0.0,
+            shape=1,
+            units=self.config.commodity_units,
+        )
+        self.add_output(
+            f"rated_{self.config.commodity}_production2",
+            val=0.0,
+            shape=1,
+            units=self.config.commodity_units,
+        )
+
+        self.add_output(
+            f"{self.config.commodity}_capacity_factor1",
+            val=0.0,
+            shape=plant_life,
+            units="unitless",
+        )
+        self.add_output(
+            f"{self.config.commodity}_capacity_factor2",
+            val=0.0,
+            shape=plant_life,
+            units="unitless",
+        )
+
     def compute(self, inputs, outputs):
         commodity_in = inputs[f"{self.config.commodity}_in"]
         split_mode = self.config.split_mode
@@ -140,9 +181,35 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
             commodity_to_priority = np.minimum(requested_amount, available_commodity)
             commodity_to_other = commodity_in - commodity_to_priority
 
+            # Get the average ratio of commodity going to the priority tech
+            fraction_to_priority = np.mean(
+                np.where(commodity_in > 0, commodity_to_priority / commodity_in, 0)
+            )
+
+        if len(fraction_to_priority) > 1:
+            fraction_to_priority = np.mean(fraction_to_priority)
+
+        cf_to_priority = inputs[f"{self.config.commodity}_capacity_factor"] * fraction_to_priority
+        rated_to_priority = (
+            inputs[f"rated_{self.config.commodity}_production"] * fraction_to_priority
+        )
+
+        cf_to_other = inputs[f"{self.config.commodity}_capacity_factor"] * (
+            1 - fraction_to_priority
+        )
+        rated_to_other = inputs[f"rated_{self.config.commodity}_production"] * (
+            1 - fraction_to_priority
+        )
+
         # Determine which output gets priority allocation based on plant config
         # This requires mapping priority_tech to output1 or output2
         # For now, we'll assume priority_tech maps to output1
         # TODO: This mapping logic should be enhanced based on plant configuration
         outputs[f"{self.config.commodity}_out1"] = commodity_to_priority
         outputs[f"{self.config.commodity}_out2"] = commodity_to_other
+
+        outputs[f"{self.config.commodity}_capacity_factor1"] = cf_to_priority
+        outputs[f"{self.config.commodity}_capacity_factor2"] = cf_to_other
+
+        outputs[f"rated_{self.config.commodity}_production1"] = rated_to_priority
+        outputs[f"rated_{self.config.commodity}_production2"] = rated_to_other
