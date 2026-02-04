@@ -10,6 +10,17 @@ from h2integrate.transporters.generic_splitter import (
 
 
 @fixture
+def plant_config():
+    plant_dict = {
+        "plant": {
+            "plant_life": 30,
+            "simulation": {"n_timesteps": 8760, "dt": 3600},
+        }
+    }
+    return plant_dict
+
+
+@fixture
 def splitter_tech_config_electricity():
     return {"commodity": "electricity", "commodity_units": "kW"}
 
@@ -27,7 +38,7 @@ def splitter_tech_config_hydrogen():
 rng = np.random.default_rng(seed=0)
 
 
-def test_splitter_ratio_mode_edge_cases_electricity(splitter_tech_config_electricity):
+def test_splitter_ratio_mode_edge_cases_electricity(plant_config, splitter_tech_config_electricity):
     """Test the splitter in fraction mode with edge case fractions."""
     performance_config = {
         "split_mode": "fraction",
@@ -37,9 +48,9 @@ def test_splitter_ratio_mode_edge_cases_electricity(splitter_tech_config_electri
     performance_config.update(splitter_tech_config_electricity)
 
     tech_config = {"model_inputs": {"performance_parameters": performance_config}}
-
+    plant_config["plant"]["simulation"].update({"n_timesteps": 1})
     prob = om.Problem()
-    comp = GenericSplitterPerformanceModel(tech_config=tech_config)
+    comp = GenericSplitterPerformanceModel(tech_config=tech_config, plant_config=plant_config)
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=100.0, units="kW")
@@ -76,7 +87,7 @@ def test_splitter_ratio_mode_edge_cases_electricity(splitter_tech_config_electri
     assert prob.get_val("electricity_out2", units="kW") == approx(electricity_input, rel=1e-5)
 
 
-def test_splitter_prescribed_electricity_mode(splitter_tech_config_electricity):
+def test_splitter_prescribed_electricity_mode(plant_config, splitter_tech_config_electricity):
     """Test the splitter in prescribed_electricity mode."""
     performance_config = {
         "split_mode": "prescribed_commodity",
@@ -88,7 +99,7 @@ def test_splitter_prescribed_electricity_mode(splitter_tech_config_electricity):
     tech_config = {"model_inputs": {"performance_parameters": performance_config}}
 
     prob = om.Problem()
-    comp = GenericSplitterPerformanceModel(tech_config=tech_config)
+    comp = GenericSplitterPerformanceModel(tech_config=tech_config, plant_config=plant_config)
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=np.zeros(8760), units="kW")
@@ -116,7 +127,9 @@ def test_splitter_prescribed_electricity_mode(splitter_tech_config_electricity):
     assert total_output == approx(electricity_input, rel=1e-5)
 
 
-def test_splitter_prescribed_electricity_mode_limited_input(splitter_tech_config_electricity):
+def test_splitter_prescribed_electricity_mode_limited_input(
+    plant_config, splitter_tech_config_electricity
+):
     """
     Test the splitter in prescribed_electricity mode
     when input is less than prescribed electricity.
@@ -132,7 +145,7 @@ def test_splitter_prescribed_electricity_mode_limited_input(splitter_tech_config
     tech_config = {"model_inputs": {"performance_parameters": performance_config}}
 
     prob = om.Problem()
-    comp = GenericSplitterPerformanceModel(tech_config=tech_config)
+    comp = GenericSplitterPerformanceModel(tech_config=tech_config, plant_config=plant_config)
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=np.zeros(8760), units="kW")
@@ -155,7 +168,7 @@ def test_splitter_prescribed_electricity_mode_limited_input(splitter_tech_config
     assert prob.get_val("electricity_out2", units="kW") == approx(expected_output2, abs=1e-10)
 
 
-def test_splitter_invalid_mode(splitter_tech_config_electricity):
+def test_splitter_invalid_mode(plant_config, splitter_tech_config_electricity):
     """Test that an invalid split mode raises an error."""
     performance_config = {
         "split_mode": "invalid_mode",
@@ -170,12 +183,12 @@ def test_splitter_invalid_mode(splitter_tech_config_electricity):
         match="Item invalid_mode not found in list",
     ):
         prob = om.Problem()
-        comp = GenericSplitterPerformanceModel(tech_config=tech_config)
+        comp = GenericSplitterPerformanceModel(tech_config=tech_config, plant_config=plant_config)
         prob.model.add_subsystem("comp", comp, promotes=["*"])
         prob.setup()
 
 
-def test_splitter_scalar_inputs(splitter_tech_config_electricity):
+def test_splitter_scalar_inputs(plant_config, splitter_tech_config_electricity):
     """Test the splitter with scalar inputs instead of arrays."""
     performance_config_ratio = {
         "split_mode": "fraction",
@@ -184,9 +197,9 @@ def test_splitter_scalar_inputs(splitter_tech_config_electricity):
     performance_config_ratio.update(splitter_tech_config_electricity)
 
     tech_config_ratio = {"model_inputs": {"performance_parameters": performance_config_ratio}}
-
+    plant_config["plant"]["simulation"].update({"n_timesteps": 1})
     prob = om.Problem()
-    comp = GenericSplitterPerformanceModel(tech_config=tech_config_ratio)
+    comp = GenericSplitterPerformanceModel(tech_config=tech_config_ratio, plant_config=plant_config)
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=100.0, units="kW")
@@ -209,9 +222,11 @@ def test_splitter_scalar_inputs(splitter_tech_config_electricity):
     tech_config_prescribed = {
         "model_inputs": {"performance_parameters": performance_config_prescribed}
     }
-
+    plant_config["plant"]["simulation"].update({"n_timesteps": 1})
     prob2 = om.Problem()
-    comp2 = GenericSplitterPerformanceModel(tech_config=tech_config_prescribed)
+    comp2 = GenericSplitterPerformanceModel(
+        tech_config=tech_config_prescribed, plant_config=plant_config
+    )
     prob2.model.add_subsystem("comp", comp2, promotes=["*"])
     ivc2 = om.IndepVarComp()
     ivc2.add_output("electricity_in", val=100.0, units="kW")
@@ -225,7 +240,9 @@ def test_splitter_scalar_inputs(splitter_tech_config_electricity):
     assert prob2.get_val("electricity_out2", units="kW") == approx(70.0, rel=1e-5)
 
 
-def test_splitter_prescribed_electricity_varied_array(splitter_tech_config_electricity):
+def test_splitter_prescribed_electricity_varied_array(
+    plant_config, splitter_tech_config_electricity
+):
     """Test the splitter in prescribed_electricity mode with a varied array (50-100 MW)."""
     performance_config = {
         "split_mode": "prescribed_commodity",
@@ -239,7 +256,7 @@ def test_splitter_prescribed_electricity_varied_array(splitter_tech_config_elect
     tech_config.update(splitter_tech_config_electricity)
 
     prob = om.Problem()
-    comp = GenericSplitterPerformanceModel(tech_config=tech_config)
+    comp = GenericSplitterPerformanceModel(tech_config=tech_config, plant_config=plant_config)
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=np.zeros(8760), units="kW")

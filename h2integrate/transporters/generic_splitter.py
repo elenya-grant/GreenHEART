@@ -186,7 +186,7 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
                 np.where(commodity_in > 0, commodity_to_priority / commodity_in, 0)
             )
 
-        if len(fraction_to_priority) > 1:
+        if isinstance(fraction_to_priority, np.ndarray | list):
             fraction_to_priority = np.mean(fraction_to_priority)
 
         cf_to_priority = inputs[f"{self.config.commodity}_capacity_factor"] * fraction_to_priority
