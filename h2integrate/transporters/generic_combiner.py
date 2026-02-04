@@ -15,7 +15,7 @@ class GenericCombinerPerformanceConfig(BaseConfig):
     """
 
     commodity: str = field(converter=(str.lower, str.strip))
-    commodity_units: str = field()
+    commodity_units: str = field()  # TODO: update to commodity_rate_units
     in_streams: int = field(default=2)
 
 

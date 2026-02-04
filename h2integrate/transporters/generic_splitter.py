@@ -27,7 +27,7 @@ class GenericSplitterPerformanceConfig(BaseConfig):
         converter=(str.lower, str.strip), validator=contains(["prescribed_commodity", "fraction"])
     )
     commodity: str = field(converter=(str.lower, str.strip))
-    commodity_units: str = field()
+    commodity_units: str = field()  # TODO: update to commodity_rate_units
     fraction_to_priority_tech: float = field(default=None, validator=range_val_or_none(0, 1))
     prescribed_commodity_to_priority_tech: float = field(default=None)
 
