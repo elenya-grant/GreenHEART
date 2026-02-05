@@ -54,6 +54,9 @@ def test_splitter_ratio_mode_edge_cases_electricity(plant_config, splitter_tech_
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=100.0, units="kW")
+    ivc.add_output("rated_electricity_production", val=150.0, units="kW")
+    ivc.add_output("electricity_capacity_factor", val=(100 / 150.0) * np.ones(30), units="unitless")
+
     ivc.add_output("fraction_to_priority_tech", val=0.0)
     prob.model.add_subsystem("ivc", ivc, promotes=["*"])
 
@@ -67,27 +70,53 @@ def test_splitter_ratio_mode_edge_cases_electricity(plant_config, splitter_tech_
 
     assert prob.get_val("electricity_out1", units="kW") == approx(0.0, abs=1e-10)
     assert prob.get_val("electricity_out2", units="kW") == approx(electricity_input, rel=1e-5)
+    assert prob.get_val("electricity_capacity_factor1", units="unitless") == approx(0.0, rel=1e-5)
+    assert prob.get_val("electricity_capacity_factor2", units="unitless") == approx(
+        100 / 150.0, rel=1e-5
+    )
+    assert prob.get_val("rated_electricity_production1", units="kW") == approx(0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production2", units="kW") == approx(150.0, rel=1e-5)
 
     prob.set_val("fraction_to_priority_tech", 1.0)
     prob.run_model()
 
     assert prob.get_val("electricity_out1", units="kW") == approx(electricity_input, rel=1e-5)
     assert prob.get_val("electricity_out2", units="kW") == approx(0.0, abs=1e-10)
+    assert prob.get_val("electricity_capacity_factor1", units="unitless") == approx(
+        100 / 150.0, rel=1e-5
+    )
+    assert prob.get_val("electricity_capacity_factor2", units="unitless") == approx(0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production1", units="kW") == approx(150.0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production2", units="kW") == approx(0, rel=1e-5)
 
     prob.set_val("fraction_to_priority_tech", 1.5)
     prob.run_model()
 
     assert prob.get_val("electricity_out1", units="kW") == approx(electricity_input, rel=1e-5)
     assert prob.get_val("electricity_out2", units="kW") == approx(0.0, abs=1e-10)
+    assert prob.get_val("electricity_capacity_factor1", units="unitless") == approx(
+        100 / 150.0, rel=1e-5
+    )
+    assert prob.get_val("electricity_capacity_factor2", units="unitless") == approx(0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production1", units="kW") == approx(150.0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production2", units="kW") == approx(0, rel=1e-5)
 
     prob.set_val("fraction_to_priority_tech", -0.5)
     prob.run_model()
 
     assert prob.get_val("electricity_out1", units="kW") == approx(0.0, abs=1e-10)
     assert prob.get_val("electricity_out2", units="kW") == approx(electricity_input, rel=1e-5)
+    assert prob.get_val("electricity_capacity_factor1", units="unitless") == approx(0, rel=1e-5)
+    assert prob.get_val("electricity_capacity_factor2", units="unitless") == approx(
+        100 / 150.0, rel=1e-5
+    )
+    assert prob.get_val("rated_electricity_production1", units="kW") == approx(0, rel=1e-5)
+    assert prob.get_val("rated_electricity_production2", units="kW") == approx(150.0, rel=1e-5)
 
 
-def test_splitter_prescribed_electricity_mode(plant_config, splitter_tech_config_electricity):
+def test_splitter_prescribed_electricity_mode(
+    plant_config, splitter_tech_config_electricity, subtests
+):
     """Test the splitter in prescribed_electricity mode."""
     performance_config = {
         "split_mode": "prescribed_commodity",
@@ -103,6 +132,8 @@ def test_splitter_prescribed_electricity_mode(plant_config, splitter_tech_config
     prob.model.add_subsystem("comp", comp, promotes=["*"])
     ivc = om.IndepVarComp()
     ivc.add_output("electricity_in", val=np.zeros(8760), units="kW")
+    ivc.add_output("rated_electricity_production", val=0, units="kW")
+    ivc.add_output("electricity_capacity_factor", val=np.zeros(30), units="unitless")
     ivc.add_output("prescribed_commodity_to_priority_tech", val=np.zeros(8760), units="kW")
     prob.model.add_subsystem("ivc", ivc, promotes=["*"])
 
@@ -111,20 +142,62 @@ def test_splitter_prescribed_electricity_mode(plant_config, splitter_tech_config
     electricity_input = rng.random(8760) * 500 + 300
     prescribed_electricity = np.full(8760, 200.0)
 
+    rated_electricity_in = np.max(electricity_input)
+    electricity_cf_in = np.sum(electricity_input) / (rated_electricity_in * len(electricity_input))
+
     prob.set_val("electricity_in", electricity_input, units="kW")
+    prob.set_val("rated_electricity_production", rated_electricity_in, units="kW")
+    prob.set_val("electricity_capacity_factor", electricity_cf_in * np.ones(30), units="unitless")
     prob.set_val("prescribed_commodity_to_priority_tech", prescribed_electricity, units="kW")
     prob.run_model()
 
     expected_output1 = prescribed_electricity
     expected_output2 = electricity_input - prescribed_electricity
 
-    assert prob.get_val("electricity_out1", units="kW") == approx(expected_output1, rel=1e-5)
-    assert prob.get_val("electricity_out2", units="kW") == approx(expected_output2, rel=1e-5)
+    with subtests.test("electricity_out1 and electricity_out2"):
+        assert prob.get_val("electricity_out1", units="kW") == approx(expected_output1, rel=1e-5)
+        assert prob.get_val("electricity_out2", units="kW") == approx(expected_output2, rel=1e-5)
 
-    total_output = prob.get_val("electricity_out1", units="kW") + prob.get_val(
-        "electricity_out2", units="kW"
+    with subtests.test("total electricity_out"):
+        total_output = prob.get_val("electricity_out1", units="kW") + prob.get_val(
+            "electricity_out2", units="kW"
+        )
+        assert total_output == approx(electricity_input, rel=1e-5)
+
+    expected_fraction_to_priority = np.mean(prescribed_electricity / electricity_input)
+
+    weighted_cf1 = prob.get_val("electricity_capacity_factor1", units="unitless") * prob.get_val(
+        "rated_electricity_production1", units="kW"
     )
-    assert total_output == approx(electricity_input, rel=1e-5)
+    weighted_cf2 = prob.get_val("electricity_capacity_factor2", units="unitless") * prob.get_val(
+        "rated_electricity_production2", units="kW"
+    )
+    total_rated = prob.get_val("rated_electricity_production1", units="kW") + prob.get_val(
+        "rated_electricity_production2", units="kW"
+    )
+    combined_cf = (weighted_cf1 + weighted_cf2) / total_rated
+
+    with subtests.test("capacity_factor_1"):
+        assert prob.get_val("electricity_capacity_factor1", units="unitless") == approx(
+            electricity_cf_in * expected_fraction_to_priority, rel=1e-5
+        )
+    with subtests.test("capacity_factor_2"):
+        assert prob.get_val("electricity_capacity_factor2", units="unitless") == approx(
+            electricity_cf_in * (1 - expected_fraction_to_priority), rel=1e-5
+        )
+    with subtests.test("rated_electricity_1"):
+        assert prob.get_val("rated_electricity_production1", units="kW") == approx(
+            rated_electricity_in * expected_fraction_to_priority, rel=1e-5
+        )
+    with subtests.test("rated_electricity_2"):
+        assert prob.get_val("rated_electricity_production2", units="kW") == approx(
+            rated_electricity_in * (1 - expected_fraction_to_priority), rel=1e-5
+        )
+    # NOTE: this test is failing and requires updates to splitter
+    with subtests.test("total CF = input CF"):
+        assert combined_cf == approx(electricity_cf_in, rel=1e-5)
+    with subtests.test("total rated = input rated"):
+        assert total_rated == approx(rated_electricity_in, rel=1e-5)
 
 
 def test_splitter_prescribed_electricity_mode_limited_input(

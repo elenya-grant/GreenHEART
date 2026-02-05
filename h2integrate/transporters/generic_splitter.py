@@ -82,7 +82,9 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
             additional_cls_name=self.__class__.__name__,
         )
 
-        int(self.options["plant_config"]["plant"]["simulation"]["n_timesteps"])
+        self.n_timesteps = int(self.options["plant_config"]["plant"]["simulation"]["n_timesteps"])
+        self.dt = int(self.options["plant_config"]["plant"]["simulation"]["dt"])
+
         plant_life = int(self.options["plant_config"]["plant"]["plant_life"])
 
         self.add_input(
@@ -181,11 +183,23 @@ class GenericSplitterPerformanceModel(om.ExplicitComponent):
             commodity_to_priority = np.minimum(requested_amount, available_commodity)
             commodity_to_other = commodity_in - commodity_to_priority
 
+            # Check if capacity factor is constant across years
+            if np.all(
+                inputs[f"{self.config.commodity}_capacity_factor"][1:]
+                == inputs[f"{self.config.commodity}_capacity_factor"][0]
+            ):
+                max_production = (
+                    inputs[f"rated_{self.config.commodity}_production"] * self.n_timesteps
+                )
+                np.sum(commodity_to_priority) / max_production
+                np.sum(commodity_to_other) / max_production
+
             # Get the average ratio of commodity going to the priority tech
             fraction_to_priority = np.mean(
                 np.where(commodity_in > 0, commodity_to_priority / commodity_in, 0)
             )
 
+        # NOTE: I think below is only accurate if split_mode=="fraction"
         if isinstance(fraction_to_priority, np.ndarray | list):
             fraction_to_priority = np.mean(fraction_to_priority)
 
