@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import openmdao.api as om
 
-from h2integrate import EXAMPLE_DIR
+from h2integrate import ROOT_DIR, EXAMPLE_DIR
 from h2integrate.core.h2integrate_model import H2IntegrateModel
 
 
@@ -356,7 +356,9 @@ def test_wind_h2_opt_example(subtests):
 
     model_init.post_process()
 
-    annual_h20 = model_init.prob.get_val("electrolyzer.total_hydrogen_produced", units="kg/year")[0]
+    annual_h20 = model_init.prob.get_val("electrolyzer.annual_hydrogen_produced", units="kg/year")[
+        0
+    ]
 
     # Create a H2Integrate model
     model = H2IntegrateModel(Path.cwd() / "wind_plant_electrolyzer.yaml")
@@ -422,7 +424,7 @@ def test_wind_h2_opt_example(subtests):
     with subtests.test("Check minimum total hydrogen produced"):
         assert (
             pytest.approx(
-                model.prob.get_val("electrolyzer.total_hydrogen_produced", units="kg/year")[0],
+                model.prob.get_val("electrolyzer.annual_hydrogen_produced", units="kg/year")[0],
                 abs=15000,
             )
             == 29028700
@@ -1142,6 +1144,78 @@ def test_simple_dispatch_example(subtests):
         assert pytest.approx(electricity_lcoe, rel=1e-6) == 78.01723
 
 
+def test_windard_pv_battery_dispatch_example(subtests):
+    # Change the current working directory to the example's directory
+    os.chdir(EXAMPLE_DIR / "29_wind_ard")
+
+    # Create the model
+    model = H2IntegrateModel("./h2i_inputs/wind_pv_battery.yaml")
+
+    # Run the model
+    model.run()
+
+    # Post-process the results
+    model.post_process()
+
+    with subtests.test("Check wind generation"):
+        # Wind should generate some electricity
+        wind_electricity = model.prob.get_val("wind.electricity_out", units="GW")
+        assert wind_electricity.sum() == pytest.approx(150.88490967164714, rel=1e-4)
+
+    with subtests.test("Check solar generation"):
+        # Solar should generate some electricity
+        solar_electricity = model.prob.get_val("solar.electricity_out", units="GW")
+        assert solar_electricity.sum() == pytest.approx(44.22139046811775, rel=1e-4)
+
+    with subtests.test("Check battery gets wind and solar output"):
+        # Wind plus solar electricity should match battery input (direct connection)
+        battery_electricity_in = model.prob.get_val("battery.electricity_in", units="GW")
+        assert wind_electricity.sum() + solar_electricity.sum() == pytest.approx(
+            battery_electricity_in.sum(), rel=1e-6
+        )
+
+    with subtests.test("Check demand satisfaction"):
+        dispatched_electricity = model.prob.get_val("battery.electricity_out", units="MW")
+        # Demand should be met for the last part of the year
+        assert np.allclose(
+            dispatched_electricity[8700:],
+            model.prob.get_val("battery.electricity_demand", units="MW")[8700:],
+        )
+
+    # Subtest for LCOE
+    with subtests.test("Check dispatched LCOE value"):
+        lcoe = model.prob.get_val("finance_subgroup_dispatched_electricity.LCOE")[0]
+        assert pytest.approx(lcoe, rel=1e-6) == 0.09289430342906849
+
+    with subtests.test("Check generation LCOE value (excludes battery)"):
+        lcoe = model.prob.get_val("finance_subgroup_produced_electricity.LCOE")[0]
+        assert pytest.approx(lcoe, rel=1e-6) == 0.07204429286793802
+
+    # Subtest for total electricity produced
+    with subtests.test("Check total electricity dispatched"):
+        total_electricity_year_one = model.prob.get_val(
+            "finance_subgroup_dispatched_electricity.electricity_sum.total_electricity_produced",
+            units="MW*h/year",
+        )[0]
+        assert total_electricity_year_one == pytest.approx(dispatched_electricity.sum())
+
+    # Subtest for electricity curtailed
+    with subtests.test("Check electricity curtailed"):
+        electricity_curtailed = model.prob.get_val(
+            "battery.electricity_unused_commodity", units="MW"
+        ).sum()
+
+        # import pdb; pdb.set_trace()
+        assert electricity_curtailed == pytest.approx(20344.97639127703, rel=1e-6)
+
+    # Subtest for missed load
+    with subtests.test("Check electricity missed load"):
+        electricity_missed_load = np.linalg.norm(
+            model.prob.get_val("battery.electricity_unmet_demand", units="MW")
+        )
+        assert electricity_missed_load == pytest.approx(1403.5372787817894)
+
+
 def test_csvgen_design_of_experiments(subtests):
     os.chdir(EXAMPLE_DIR / "20_solar_electrolyzer_doe")
 
@@ -1310,9 +1384,9 @@ def test_sweeping_solar_sites_doe(subtests):
     for ci, case in enumerate(cases):
         solar_resource_data = case.get_val("site.solar_resource.solar_resource_data")
         lat_lon = f"{case.get_val('site.latitude')[0]} {case.get_val('site.longitude')[0]}"
-        solar_capacity = case.get_design_vars()["solar.system_capacity_DC"]
-        aep = case.get_val("solar.annual_energy", units="MW*h/yr")
-        lcoe = case.get_val("finance_subgroup_electricity.LCOE_optimistic", units="USD/(MW*h)")
+        solar_capacity = case.get_design_vars()["solar.system_capacity_DC"][0]
+        aep = case.get_val("solar.annual_electricity_produced", units="MW*h/yr")[0]
+        lcoe = case.get_val("finance_subgroup_electricity.LCOE_optimistic", units="USD/(MW*h)")[0]
 
         site_res = pd.DataFrame(
             [aep, lcoe, solar_capacity], index=["AEP", "LCOE", "solar_capacity"], columns=[lat_lon]
@@ -1395,7 +1469,8 @@ def test_floris_example(subtests):
     with subtests.test("Distributed wind plant capacity"):
         assert (
             pytest.approx(
-                h2i.prob.get_val("distributed_wind_plant.total_capacity", units="MW"), rel=1e-6
+                h2i.prob.get_val("distributed_wind_plant.rated_electricity_production", units="MW"),
+                rel=1e-6,
             )
             == 66.0
         )
@@ -1405,7 +1480,7 @@ def test_floris_example(subtests):
             pytest.approx(
                 np.sum(
                     h2i.prob.get_val(
-                        "distributed_wind_plant.total_electricity_produced", units="MW*h/yr"
+                        "distributed_wind_plant.total_electricity_produced", units="MW*h"
                     )
                 ),
                 rel=1e-6,
@@ -1433,7 +1508,8 @@ def test_floris_example(subtests):
     with subtests.test("Utility wind plant capacity"):
         assert (
             pytest.approx(
-                h2i.prob.get_val("utility_wind_plant.total_capacity", units="MW"), rel=1e-6
+                h2i.prob.get_val("utility_wind_plant.rated_electricity_production", units="MW"),
+                rel=1e-6,
             )
             == 120.0
         )
@@ -1519,6 +1595,162 @@ def test_24_solar_battery_grid_example(subtests):
     with subtests.test("Value check on LCOE"):
         lcoe = model.prob.get_val("finance_subgroup_renewables.LCOE", units="USD/(MW*h)")[0]
         assert pytest.approx(lcoe, rel=1e-4) == 91.7057887
+
+
+def test_28_iron_map_example(subtests):
+    import geopandas as gpd
+    import matplotlib
+
+    from h2integrate.postprocess.mapping import (
+        plot_geospatial_point_heat_map,
+        plot_straight_line_shipping_routes,
+    )
+
+    os.chdir(EXAMPLE_DIR / "28_iron_map")
+
+    # Define filepaths
+    ex_28_dir = Path.cwd()
+    ex_28_out_dir = ex_28_dir / "ex_28_out"
+    ore_prices_filepath = ex_28_dir / "example_ore_prices.csv"
+    shipping_coords_filepath = ROOT_DIR / "converters/iron/martin_transport/shipping_coords.csv"
+    shipping_prices_filepath = ex_28_dir / "example_shipping_prices.csv"
+    cases_csv_fpath = ex_28_out_dir / "cases.csv"
+    ex_png_fpath = ex_28_out_dir / "example_28_iron_map.png"
+    ex_png_fpath.unlink(missing_ok=True)
+
+    # Plot LCOI results from cases.sql file, save sql data to csv
+    fig, ax, lcoi_layer_gdf = plot_geospatial_point_heat_map(
+        case_results_fpath=cases_csv_fpath,
+        metric_to_plot="iron.LCOI (USD/kg)",
+        map_preferences={
+            "figsize": (10, 8),
+            "colorbar_label": "Levelized Cost of\nIron [$/kg]",
+            "colorbar_limits": (0.6, 1.0),
+        },
+    )
+    # Add a layer for example ore cost prices from select mines
+    fig, ax, ore_cost_layer_gdf = plot_geospatial_point_heat_map(
+        case_results_fpath=ore_prices_filepath,
+        metric_to_plot="ore_cost_per_kg",
+        map_preferences={
+            "colormap": "Greens",
+            "marker": "o",
+            "colorbar_bbox_to_anchor": (0.025, 0.97, 1, 1),
+            "colorbar_label": "Levelized Cost of\nIron Ore Pellets\n[$/kg ore]",
+            "colorbar_limits": (0.11, 0.14),
+        },
+        fig=fig,
+        ax=ax,
+        base_layer_gdf=lcoi_layer_gdf,
+    )
+    # Add a layer for example waterway shipping cost from select mines to select ports
+    fig, ax, shipping_cost_layer_gdf = plot_geospatial_point_heat_map(
+        case_results_fpath=shipping_prices_filepath,
+        metric_to_plot="shipping_cost_per_kg",
+        map_preferences={
+            "colormap": "Greys",
+            "marker": "d",
+            "markersize": 80,
+            "colorbar_bbox_to_anchor": (0.4, 0.97, 1, 1),
+            "colorbar_label": "Waterway Shipping Cost\n[$/kg ore]",
+            "colorbar_limits": (0.11, 0.14),
+        },
+        fig=fig,
+        ax=ax,
+        base_layer_gdf=[lcoi_layer_gdf, ore_cost_layer_gdf],
+    )
+
+    # Define example water way shipping routes for plotting straight line transport
+    cleveland_route = [
+        "Duluth",
+        "Keweenaw",
+        "Sault St Marie",
+        "De Tour",
+        "Lake Huron",
+        "Port Huron",
+        "Erie",
+        "Cleveland",
+    ]
+    buffalo_route = [
+        "Duluth",
+        "Keweenaw",
+        "Sault St Marie",
+        "De Tour",
+        "Lake Huron",
+        "Port Huron",
+        "Erie",
+        "Cleveland",
+        "Buffalo",
+    ]
+    chicago_route = [
+        "Duluth",
+        "Keweenaw",
+        "Sault St Marie",
+        "De Tour",
+        "Mackinaw",
+        "Manistique",
+        "Chicago",
+    ]
+
+    # Add cleveland route as layer
+    fig, ax, transport_layer1_gdf = plot_straight_line_shipping_routes(
+        shipping_coords_fpath=shipping_coords_filepath,
+        shipping_route=cleveland_route,
+        map_preferences={},
+        fig=fig,
+        ax=ax,
+        base_layer_gdf=[lcoi_layer_gdf, ore_cost_layer_gdf, shipping_cost_layer_gdf],
+    )
+    # Add buffalo route as layer
+    fig, ax, transport_layer2_gdf = plot_straight_line_shipping_routes(
+        shipping_coords_fpath=shipping_coords_filepath,
+        shipping_route=buffalo_route,
+        map_preferences={},
+        fig=fig,
+        ax=ax,
+        base_layer_gdf=[
+            lcoi_layer_gdf,
+            ore_cost_layer_gdf,
+            shipping_cost_layer_gdf,
+            transport_layer1_gdf,
+        ],
+    )
+    # Add chicago route as layer
+    fig, ax, transport_layer3_gdf = plot_straight_line_shipping_routes(
+        shipping_coords_fpath=shipping_coords_filepath,
+        shipping_route=chicago_route,
+        map_preferences={"figure_title": "Example H2 DRI Iron Costs"},
+        fig=fig,
+        ax=ax,
+        base_layer_gdf=[
+            lcoi_layer_gdf,
+            ore_cost_layer_gdf,
+            shipping_cost_layer_gdf,
+            transport_layer1_gdf,
+            transport_layer2_gdf,
+        ],
+        save_plot_fpath=ex_png_fpath,
+    )
+
+    with subtests.test("Type check on fig, ax, and lcoi_layer_gdf"):
+        assert isinstance(
+            fig, matplotlib.figure.Figure
+        ), f"Expected matplotlib.figure.Figure but got{type(fig)}"
+        assert isinstance(
+            ax, matplotlib.axes._axes.Axes
+        ), f"Expected matplotlib.axes._axes.Axes but got{type(ax)}"
+        assert isinstance(
+            lcoi_layer_gdf, gpd.geodataframe.GeoDataFrame
+        ), f"Expected gpd.geodataframe.GeoDataFrame but got{type(lcoi_layer_gdf)}"
+        assert isinstance(
+            lcoi_layer_gdf, gpd.geodataframe.GeoDataFrame
+        ), f"Expected gpd.geodataframe.GeoDataFrame but got{type(transport_layer1_gdf)}"
+
+    with subtests.test("Check example_28_iron_map.png was saved"):
+        assert (ex_png_fpath).is_file(), "example_28_iron_map.png file not found"
+
+    # Clean up any output files/dirs created
+    ex_png_fpath.unlink(missing_ok=True)
 
 
 def test_natural_geoh2(subtests):
