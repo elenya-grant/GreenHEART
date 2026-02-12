@@ -64,17 +64,17 @@ class AmmoniaSynLoopPerformanceConfig(ResizeablePerformanceModelBaseConfig):
     capacity_factor: float = field(validator=range_val(0, 1))
     energy_demand: float = field(validator=gt_zero)
     heat_output: float = field(validator=gt_zero)
-    feed_gas_t: float = field(validator=gt_zero)
-    feed_gas_p: float = field(validator=gt_zero)
+    feed_gas_t: float = field(validator=gt_zero)  # unused in compute
+    feed_gas_p: float = field(validator=gt_zero)  # unused in compute
     feed_gas_x_n2: float = field(validator=range_val(0, 1))
     feed_gas_x_h2: float = field(validator=range_val(0, 1))
     feed_gas_mass_ratio: float = field(validator=gt_zero)
-    purge_gas_t: float = field(validator=gt_zero)
-    purge_gas_p: float = field(validator=gt_zero)
+    purge_gas_t: float = field(validator=gt_zero)  # unused in compute
+    purge_gas_p: float = field(validator=gt_zero)  # unused in compute
     purge_gas_x_n2: float = field(validator=range_val(0, 1))
     purge_gas_x_h2: float = field(validator=range_val(0, 1))
-    purge_gas_x_ar: float = field(validator=range_val(0, 1))
-    purge_gas_x_nh3: float = field(validator=range_val(0, 1))
+    purge_gas_x_ar: float = field(validator=range_val(0, 1))  # unused in compute
+    purge_gas_x_nh3: float = field(validator=range_val(0, 1))  # unused in compute
     purge_gas_mass_ratio: float = field(validator=gt_zero)
 
 
@@ -166,6 +166,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         # Feedstock consumption profiles
         self.add_output("hydrogen_consumed", val=0.0, shape=self.n_timesteps, units="kg/h")
         self.add_output("electricity_consumed", val=0.0, shape=self.n_timesteps, units="kW")
+        self.add_output("nitrogen_consumed", val=0.0, shape=self.n_timesteps, units="kg/h")
 
         self.add_output("total_hydrogen_consumed", val=0.0, units="kg/year")
         self.add_output("total_nitrogen_consumed", val=0.0, units="kg/year")
@@ -210,18 +211,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         # Inputs (arrays of length n_timesteps)
         h2_in = inputs["hydrogen_in"]
         n2_in = inputs["nitrogen_in"]
-        if np.max(n2_in) == 0:  # Temporary until ASU is added
-            n2_in = h2_in / H_MW * 3 * N_MW  # TODO: Replace with connected input
-        elec_in = inputs["electricity_in"]  # Temporary until HOPP is connected
-        if np.max(elec_in) == 0:
-            # elec_in is in kW
-            elec_in = (
-                np.ones(
-                    len(h2_in),
-                )
-                * nh3_cap
-                * energy_demand
-            )  # TODO: replace with connected input
+        elec_in = inputs["electricity_in"]
 
         # Calculate max NH3 production for each input
         feed_mw = x_h2_feed * H_MW * 2 + x_n2_feed * N_MW * 2  # g / mol
@@ -278,6 +268,7 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         outputs["total_electricity_consumed"] = elec_in.sum()  # kW*h/year
         outputs["electricity_consumed"] = used_elec  # kW
         outputs["hydrogen_consumed"] = used_h2  # kg
+        outputs["nitrogen_consumed"] = used_n2  # kg
         h2_cap = nh3_cap * h2_rate  # kg H2 per hour
         outputs["max_hydrogen_capacity"] = h2_cap
 
