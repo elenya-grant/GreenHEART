@@ -209,22 +209,22 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
             )
 
         # Inputs (arrays of length n_timesteps)
-        h2_in = inputs["hydrogen_in"]
-        n2_in = inputs["nitrogen_in"]
-        elec_in = inputs["electricity_in"]
+        # h2_in = inputs["hydrogen_in"]
+        # n2_in =
+        # elec_in = inputs["electricity_in"]
 
         # Calculate max NH3 production for each input
         feed_mw = x_h2_feed * H_MW * 2 + x_n2_feed * N_MW * 2  # g / mol
 
         w_h2_feed = x_h2_feed * H_MW * 2 / feed_mw  # kg H2 / kg feed gas
         h2_rate = w_h2_feed * ratio_feed  # kg H2 / kg NH3
-        nh3_from_h2 = h2_in / h2_rate  # kg nh3 / hr
+        nh3_from_h2 = inputs["hydrogen_in"] / h2_rate  # kg nh3 / hr
 
         w_n2_feed = x_n2_feed * N_MW * 2 / feed_mw  # kg N2 / kg feed gas
         n2_rate = w_n2_feed * ratio_feed  # kg N2 / kg NH3
-        nh3_from_n2 = n2_in / n2_rate  # kg nh3 / hr
+        nh3_from_n2 = inputs["nitrogen_in"] / n2_rate  # kg nh3 / hr
 
-        nh3_from_elec = elec_in / energy_demand  # kg nh3 / hr
+        nh3_from_elec = inputs["electricity_in"] / energy_demand  # kg nh3 / hr
 
         # Limiting NH3 production per hour by each input
         nh3_prod = np.minimum.reduce([nh3_from_n2, nh3_from_h2, nh3_from_elec])
@@ -257,18 +257,25 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         cat_mass = np.sum(cat_rate) * cat_replace  # kg
 
         outputs["ammonia_out"] = nh3_prod
-        outputs["hydrogen_out"] = h2_in - used_h2 + h2_purge
-        outputs["nitrogen_out"] = n2_in - used_n2 + n2_purge
-        outputs["electricity_out"] = elec_in - used_elec  # kW
+
+        # NOTE: Is below excess feedstocks?
+        outputs["hydrogen_out"] = inputs["hydrogen_in"] - used_h2 + h2_purge
+        outputs["nitrogen_out"] = inputs["nitrogen_in"] - used_n2 + n2_purge
+        outputs["electricity_out"] = inputs["electricity_in"] - used_elec  # kW
+
         outputs["heat_out"] = nh3_prod * heat_output
         outputs["catalyst_mass"] = cat_mass
         outputs["total_ammonia_produced"] = max(nh3_prod.sum(), 1e-6)
-        outputs["total_hydrogen_consumed"] = h2_in.sum()
-        outputs["total_nitrogen_consumed"] = n2_in.sum()
-        outputs["total_electricity_consumed"] = elec_in.sum()  # kW*h/year
+
+        # NOTE: Why are these outputs are the sum of the input
+        outputs["total_hydrogen_consumed"] = inputs["hydrogen_in"].sum()  # NOTE - this seems weird
+        outputs["total_nitrogen_consumed"] = inputs["nitrogen_in"].sum()
+        outputs["total_electricity_consumed"] = inputs["electricity_in"].sum()  # kW*h/year
+
         outputs["electricity_consumed"] = used_elec  # kW
         outputs["hydrogen_consumed"] = used_h2  # kg
         outputs["nitrogen_consumed"] = used_n2  # kg
+
         h2_cap = nh3_cap * h2_rate  # kg H2 per hour
         outputs["max_hydrogen_capacity"] = h2_cap
 
