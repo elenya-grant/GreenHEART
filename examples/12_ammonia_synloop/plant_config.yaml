@@ -28,6 +28,7 @@ technology_interconnections: [
   ["electrolyzer", "h2_storage", "hydrogen", "pipe"],
   ["h2_storage", "ammonia", "hydrogen", "pipe"],
   ["n2_feedstock", "ammonia", "nitrogen", "pipe"],
+  ["grid_feedstock", "ammonia", "electricity", "cable"],
   # etc
 ]
 tech_to_dispatch_connections: [

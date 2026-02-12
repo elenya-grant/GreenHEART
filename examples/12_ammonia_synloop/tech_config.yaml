@@ -151,7 +151,23 @@ technologies:
         feedstock_type: "nitrogen"
         units: "kg/h"
       performance_parameters:
-        rated_capacity: 49049.32786189889 #kg/hr
+        rated_capacity: 100000 #49049.32786189889 #kg/hr
+      cost_parameters:
+        cost_year: 2022
+        price: 0.0
+        annual_cost: 0.
+        start_up_cost: 0.0
+  grid_feedstock:
+    performance_model:
+      model: "FeedstockPerformanceModel"
+    cost_model:
+      model: "FeedstockCostModel"
+    model_inputs:
+      shared_parameters:
+        feedstock_type: "electricity"
+        units: "kW"
+      performance_parameters:
+        rated_capacity: 28006.1823769568 #49049.32786189889 #kg/hr
       cost_parameters:
         cost_year: 2022
         price: 0.0
