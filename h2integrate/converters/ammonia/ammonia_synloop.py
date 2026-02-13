@@ -2,7 +2,7 @@ import numpy as np
 from attrs import field, define
 
 from h2integrate.core.utilities import merge_shared_inputs
-from h2integrate.core.validators import gt_zero, range_val
+from h2integrate.core.validators import gt_zero, gte_zero, range_val
 from h2integrate.tools.constants import H_MW, N_MW
 from h2integrate.core.model_baseclasses import (
     CostModelBaseClass,
@@ -76,6 +76,15 @@ class AmmoniaSynLoopPerformanceConfig(ResizeablePerformanceModelBaseConfig):
     purge_gas_x_ar: float = field(validator=range_val(0, 1))  # unused in compute
     purge_gas_x_nh3: float = field(validator=range_val(0, 1))  # unused in compute
     purge_gas_mass_ratio: float = field(validator=gt_zero)
+
+    # Dynamics
+    ramp_up_ratio_pr_hr: float = field(default=1.0, validator=range_val(0, 1))
+    ramp_down_ratio_pr_hr: float = field(default=1.0, validator=range_val(0, 1))
+    turndown_ratio: float = field(default=0.0, validator=range_val(0, 1))
+    cold_start_hours_off: float = field(validator=gte_zero)
+    warm_start_hours_off: float = field(validator=gte_zero)
+    cold_start_delay_hrs: float = field(validator=gte_zero)
+    warm_start_delay_hrs: float = field(validator=gte_zero)
 
 
 class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
@@ -174,6 +183,30 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         self.add_output("limiting_input", val=0, shape=self.n_timesteps, units=None)
         self.add_output("max_hydrogen_capacity", val=1000.0, units="kg/h")
 
+    def simulate_dynamic_operation_constraints(self, nh3_prod, rated_nh3_prod):
+        timesteps_per_hr = self.dt / 3600
+        # Calculate ramp rates in units of kg/timestep
+        self.config.ramp_down_ratio_pr_hr * timesteps_per_hr * rated_nh3_prod
+        self.config.ramp_up_ratio_pr_hr * timesteps_per_hr * rated_nh3_prod
+        self.config.turndown_ratio * rated_nh3_prod
+
+    def simulate_startup_delays(self, nh3_prod, rated_nh3_prod):
+        # Calcluate number of timesteps per coldstart
+        self.config.cold_start_hours_off * (self.dt / 3600)
+        self.config.warm_start_hours_off * (self.dt / 3600)
+
+        self.config.cold_start_delay_hrs * (self.dt / 3600)
+        self.config.warm_start_delay_hrs * (self.dt / 3600)
+
+        min_prod = self.config.turndown_ratio * rated_nh3_prod
+        # find when the system is off: 0 for "off", 1 for "on"
+        on_off_status = np.where(nh3_prod < min_prod, 0, 1)
+
+        np.argwhere(np.diff(on_off_status) != 1)
+        change_status = np.diff(on_off_status > 0.5, prepend=False)
+        index_change_status = np.argwhere(change_status).flatten()
+        np.split(on_off_status, index_change_status)
+
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
         # Get config values
         nh3_cap = self.config.production_capacity  # kg NH3 per hour
@@ -181,12 +214,17 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         cat_replace = self.config.catalyst_replacement_interval  # years
         energy_demand = self.config.energy_demand  # kWh electric per kg NH3
         heat_output = self.config.heat_output  # kWh thermal per kg NH3
+
         x_h2_feed = self.config.feed_gas_x_h2  # mol frac
         x_n2_feed = self.config.feed_gas_x_n2  # mol frac
         ratio_feed = self.config.feed_gas_mass_ratio  # kg/kg NH3
+
         x_h2_purge = self.config.purge_gas_x_h2  # mol frac
         x_n2_purge = self.config.purge_gas_x_n2  # mol frac
         ratio_purge = self.config.purge_gas_mass_ratio  # kg/kg NH3
+
+        N2_mw = 2 * N_MW  # g/mol, molecular weight of N2 is 2x the molecular weight of N
+        H2_mw = 2 * H_MW  # g/mol, molecular weight of H2 is 2x the molecular weight of H
 
         # Resize if needed
         size_mode = discrete_inputs["size_mode"]
@@ -195,8 +233,8 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         elif size_mode == "resize_by_max_feedstock":
             if discrete_inputs["flow_used_for_sizing"] == "hydrogen":
                 max_cap_ratio = inputs["max_feedstock_ratio"]
-                feed_mw = x_h2_feed * H_MW * 2 + x_n2_feed * N_MW * 2  # g / mol
-                w_h2_feed = x_h2_feed * H_MW * 2 / feed_mw  # kg H2 / kg feed gas
+                feed_mw = x_h2_feed * H2_mw + x_n2_feed * N2_mw  # g / mol
+                w_h2_feed = x_h2_feed * H2_mw / feed_mw  # kg H2 / kg feed gas
                 nh3_cap = np.max(inputs["hydrogen_in"]) / (ratio_feed * w_h2_feed) * max_cap_ratio
             else:
                 flow = discrete_inputs["flow_used_for_sizing"]
@@ -208,19 +246,14 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
                 f"The sizing mode '{size_mode}' is not implemented for this converter"
             )
 
-        # Inputs (arrays of length n_timesteps)
-        # h2_in = inputs["hydrogen_in"]
-        # n2_in =
-        # elec_in = inputs["electricity_in"]
-
         # Calculate max NH3 production for each input
-        feed_mw = x_h2_feed * H_MW * 2 + x_n2_feed * N_MW * 2  # g / mol
+        feed_mw = x_h2_feed * H2_mw + x_n2_feed * N2_mw  # g / mol
 
-        w_h2_feed = x_h2_feed * H_MW * 2 / feed_mw  # kg H2 / kg feed gas
+        w_h2_feed = x_h2_feed * H2_mw / feed_mw  # kg H2 / kg feed gas
         h2_rate = w_h2_feed * ratio_feed  # kg H2 / kg NH3
         nh3_from_h2 = inputs["hydrogen_in"] / h2_rate  # kg nh3 / hr
 
-        w_n2_feed = x_n2_feed * N_MW * 2 / feed_mw  # kg N2 / kg feed gas
+        w_n2_feed = x_n2_feed * N2_mw / feed_mw  # kg N2 / kg feed gas
         n2_rate = w_n2_feed * ratio_feed  # kg N2 / kg NH3
         nh3_from_n2 = inputs["nitrogen_in"] / n2_rate  # kg nh3 / hr
 
@@ -244,12 +277,12 @@ class AmmoniaSynLoopPerformanceModel(ResizeablePerformanceModelBaseClass):
         used_elec = nh3_prod * energy_demand  # kW
 
         # Calculate output in purge gas
-        purge_mw = x_h2_purge * H_MW * 2 + x_n2_purge * N_MW * 2  # g / mol
+        purge_mw = x_h2_purge * H2_mw + x_n2_purge * N2_mw  # g / mol
 
-        w_h2_purge = x_h2_purge * H_MW * 2 / purge_mw  # kg H2 / kg purge gas
+        w_h2_purge = x_h2_purge * H2_mw / purge_mw  # kg H2 / kg purge gas
         h2_purge = w_h2_purge * ratio_purge * nh3_prod  # kg H2 / hr
 
-        w_n2_purge = x_n2_purge * N_MW * 2 / purge_mw  # kg N2 / kg purge gas
+        w_n2_purge = x_n2_purge * N2_mw / purge_mw  # kg N2 / kg purge gas
         n2_purge = w_n2_purge * ratio_purge * nh3_prod  # kg N2 / hr
 
         # Calculate catalyst mass
