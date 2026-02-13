@@ -1180,11 +1180,17 @@ class H2IntegrateModel:
                         f"finance_subgroup_{group_id}.cost_year_{tech_name}",
                     )
 
-                    if "electrolyzer" in tech_name:
+                    if "feedstock" not in tech_name:
                         self.plant.connect(
-                            f"{tech_name}.time_until_replacement",
-                            f"finance_subgroup_{group_id}.{tech_name}_time_until_replacement",
+                            f"{tech_name}.replacement_schedule",
+                            f"finance_subgroup_{group_id}.replacement_schedule_{tech_name}",
                         )
+
+                    # if "electrolyzer" in tech_name:
+                    # self.plant.connect(
+                    #     f"{tech_name}.time_until_replacement",
+                    #     f"finance_subgroup_{group_id}.{tech_name}_time_until_replacement",
+                    # )
 
                     if commodity_stream is None:
                         if "electrolyzer" in tech_name:

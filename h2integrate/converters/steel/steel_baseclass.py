@@ -29,9 +29,18 @@ class SteelCostBaseClass(CostModelBaseClass):
     def setup(self):
         # Inputs for cost model configuration
         super().setup()
+        plant_life = self.options["plant_config"]["plant"]["plant_life"]
+
         self.add_input("plant_capacity_mtpy", val=0.0, units="t/year", desc="Annual plant capacity")
         self.add_input("plant_capacity_factor", val=0.0, units=None, desc="Capacity factor")
         self.add_input("LCOH", val=0.0, units="USD/kg", desc="Levelized cost of hydrogen")
+        self.add_input(
+            "replacement_schedule_steel",
+            val=0.0,
+            shape=plant_life,
+            units="unitless",
+            desc="steel replacement schedule",
+        )
         self.add_input(
             "electricity_cost", val=0.0, units="USD/(MW*h)", desc="Levelized cost of electricity"
         )
