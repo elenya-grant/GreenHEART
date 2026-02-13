@@ -503,10 +503,12 @@ class ProFastBase(om.ExplicitComponent):
         """Set up component inputs and outputs based on plant and technology configurations."""
         # Determine commodity units
         if self.options["commodity_type"] == "electricity":
-            commodity_units = "kW*h/year"
+            commodity_rate_units = "kW"
+            commodity_amount_units = "kW*h"
             self.price_units = "USD/(kW*h)"
         else:
-            commodity_units = "kg/year"
+            commodity_rate_units = "kg/h"
+            commodity_amount_units = "kg"
             self.price_units = "USD/kg"
 
         # Construct output name based on commodity and optional description
@@ -530,7 +532,21 @@ class ProFastBase(om.ExplicitComponent):
             self.add_input(
                 f"total_{self.options['commodity_type']}_produced",
                 val=-1.0,
-                units=commodity_units,
+                units=commodity_amount_units,
+                shape=1,
+                require_connection=True,
+            )
+            self.add_input(
+                f"rated_{self.options['commodity_type']}_production",
+                val=-1.0,
+                units=commodity_rate_units,
+                shape=1,
+                require_connection=True,
+            )
+            self.add_input(
+                f"{self.options['commodity_type']}_capacity_factor",
+                val=-1.0,
+                units="unitless",
                 shape=plant_life,
                 require_connection=True,
             )
@@ -632,15 +648,25 @@ class ProFastBase(om.ExplicitComponent):
 
         # calculate capacity and total production based on commodity type
         if self.options["commodity_type"] != "co2":
-            capacity = inputs[f"total_{self.options['commodity_type']}_produced"][0] / 365.0
+            # capacity = inputs[f"total_{self.options['commodity_type']}_produced"][0] / 365.0
+            # total_production = inputs[f"total_{self.options['commodity_type']}_produced"][0]
+
+            capacity = inputs[f"rated_{self.options['commodity_type']}_production"][0]  # kW or kg/h
+            capacity_per_day = capacity * 24
+
+            utilization = dict(
+                zip(years_of_operation, inputs[f"{self.options['commodity_type']}_capacity_factor"])
+            )
             total_production = inputs[f"total_{self.options['commodity_type']}_produced"][0]
+
         else:
-            capacity = inputs["co2_capture_kgpy"][0] / 365.0
+            capacity_per_day = inputs["co2_capture_kgpy"][0] / 365.0
             total_production = inputs["co2_capture_kgpy"][0]
+            utilization = 1
 
         # define profast parameters for capacity and utilization
-        profast_params["capacity"] = capacity  # TODO: update to actual daily capacity
-        profast_params["long term utilization"] = 1  # TODO: update to capacity factor
+        profast_params["capacity"] = capacity_per_day  # TODO: update to actual daily capacity
+        profast_params["long term utilization"] = utilization  # TODO: update to capacity factor
 
         # initialize profast dictionary
         pf_dict = {"params": profast_params, "capital_items": {}, "fixed_costs": {}}
