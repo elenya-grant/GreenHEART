@@ -50,8 +50,8 @@ tech_config = {
                     "init_charge_percent": 0.5,
                     "max_charge_percent": 0.9,
                     "min_charge_percent": 0.1,
-                    "commodity_name": "electricity",
-                    "commodity_storage_units": "kW",
+                    "commodity": "electricity",
+                    "commodity_rate_units": "kW",
                     "time_weighting_factor": 0.995,
                     "charge_efficiency": 0.95,
                     "discharge_efficiency": 0.95,
@@ -78,12 +78,12 @@ tech_config = {
             "model_inputs": {
                 "performance_parameters": {
                     "commodity": "electricity",
-                    "commodity_units": "kW",
+                    "commodity_rate_units": "kW",
                     "in_streams": 1,
                 },
                 "dispatch_rule_parameters": {
-                    "commodity_name": "electricity",
-                    "commodity_storage_units": "kW",
+                    "commodity": "electricity",
+                    "commodity_rate_units": "kW",
                 },
             },
         },
