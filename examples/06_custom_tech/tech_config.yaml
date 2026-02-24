@@ -46,8 +46,9 @@ technologies:
     model_inputs:
       performance_parameters:
         electricity_usage_rate: 0.6  # MWh/ton
+        rated_paper_production_tph: 16.0 #rated paper production capacity in t/h
       cost_parameters:
-        plant_capacity: 10.0  # tonnes/day
+        # plant_capacity: 10.0  # tonnes/day
         cost_per_tonne: 4000000.  # $/tonne
         opex_rate: 0.05  # 5% of CAPEX
         cost_year: 2024

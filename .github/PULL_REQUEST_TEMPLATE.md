@@ -106,11 +106,12 @@ failing test cases.
   - [ ] Follows established naming conventions outlined in `docs/developer_guide/coding_guidelines.md`
   - [ ] Used `attrs` class to define the `Config` to load in attributes for the model
     - [ ] If applicable: inherit from `BaseConfig` or `CostModelBaseConfig`
+    - [ ] If applicable, inherit from `PerformanceModelBaseClass`
   - [ ] Added: `initialize()` method, `setup()` method, `compute()` method
     - [ ] If applicable: inherit from `CostModelBaseClass`
 - [ ] **Integration**: Model has been properly integrated into H2Integrate
   - [ ] Added to `supported_models.py`
-  - [ ] If a new commodity_type is added, update `create_financial_model` in `h2integrate_model.py`
+  - [ ] If a new commodity_type is added, add technology and commodity to the `default_techs_to_commodities` dictionary in `create_financial_model()` in `h2integrate_model.py` (optional)
 - [ ] **Tests**: Unit tests have been added for the new model
   - [ ] [Pytest-style unit tests](https://realpython.com/pytest-python-testing/)
   - [ ] Unit tests are in a "test" folder within the folder a new model was added to

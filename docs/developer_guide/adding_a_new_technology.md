@@ -15,15 +15,27 @@ They provide the basic structure for a solar technology, including the required 
 Here's what that baseclass looks like:
 
 ```python
-class SolarPerformanceBaseClass(om.ExplicitComponent):
+from h2integrate.core.model_baseclasses import PerformanceModelBaseClass
+
+
+class SolarPerformanceBaseClass(PerformanceModelBaseClass):
 
     def initialize(self):
-        self.options.declare('plant_config', types=dict)
-        self.options.declare('tech_config', types=dict)
-        self.options.declare('driver_config', types=dict)
+        super().initialize() # set the options
+        self.commodity = "electricity"
+        self.commodity_rate_units = "kW"
+        self.commodity_amount_units = "kW*h"
 
     def setup(self):
-        self.add_output('electricity_out', val=0.0, shape=n_timesteps, units='kW', desc='Power output from SolarPlant')
+        # set the standardized outputs defined in PerformanceModelBaseClass
+        super().setup()
+
+        # set model-specific inputs or outputs
+        self.add_discrete_input(
+            "solar_resource_data",
+            val={},
+            desc="Solar resource data dictionary",
+        )
 
     def compute(self, inputs, outputs):
         """
