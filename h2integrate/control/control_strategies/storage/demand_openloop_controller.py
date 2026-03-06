@@ -99,6 +99,13 @@ class DemandOpenLoopStorageControllerConfig(DemandOpenLoopControlBaseConfig):
 
             self.max_discharge_rate = self.max_charge_rate
 
+        if not self.charge_equals_discharge and self.max_discharge_rate is None:
+            msg = (
+                "max_discharge_rate is a required key when charge_equals_discharge is True."
+                "Please set a value for the max_discharge_rate."
+            )
+            raise ValueError(msg)
+
 
 class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
     """
