@@ -196,11 +196,28 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
             desc="Maximum storage capacity",
         )
 
+        if not self.config.charge_equals_discharge:
+            self.add_input(
+                "max_discharge_rate",
+                val=self.config.max_discharge_rate,
+                units=self.config.commodity_rate_units,
+                desc="Storage discharge rate",
+            )
+
         self.add_output(
             f"{commodity}_soc",
-            copy_shape=f"{commodity}_in",
+            val=0,
+            shape=self.n_timesteps,
             units="unitless",
             desc=f"{commodity} state of charge timeseries for storage",
+        )
+
+        self.add_output(
+            f"net_{commodity}_out",
+            val=0,
+            shape=self.n_timesteps,
+            units=self.config.commodity_rate_units,
+            desc=f"Combined {commodity} out to meet demand",
         )
 
         self.add_output(
@@ -289,6 +306,8 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
         output_array = outputs[f"{commodity}_set_point"]
         unmet_demand_array = outputs[f"{commodity}_unmet_demand"]
 
+        charge_setpoint = np.zeros(self.n_timesteps)
+        discharge_setpoint = np.zeros(self.n_timesteps)
         # Loop through each time step
         for t, demand_t in enumerate(demand_profile):
             # Get the input flow at the current time step
@@ -317,6 +336,9 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
                 # output is as observed outside the storage, so we need to adjust `discharge` by
                 # applying `discharge_efficiency`.
                 output_array[t] = input_flow + discharge * discharge_efficiency
+
+                discharge_setpoint[t] = discharge
+
             else:
                 # Charge storage with unused input
                 # `unused_input` is as seen outside the storage
@@ -331,6 +353,7 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
                 )
                 soc += charge / max_capacity  # soc is a ratio with value between 0 and 1
                 output_array[t] = demand_t
+                charge_setpoint[t] = -1 * charge
 
             # Ensure SOC stays within bounds
             soc = max(min_charge_fraction, min(max_charge_fraction, soc))
@@ -345,7 +368,9 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
             # Record the missed load at the current time step
             unmet_demand_array[t] = max(0.0, (demand_t - output_array[t]))
 
-        outputs[f"{commodity}_set_point"] = output_array
+        outputs[f"net_{commodity}_out"] = output_array
+
+        outputs[f"{commodity}_set_point"] = charge_setpoint + discharge_setpoint  # output_array
 
         # Return the SOC
         outputs[f"{commodity}_soc"] = soc_array

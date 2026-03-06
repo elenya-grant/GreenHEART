@@ -153,7 +153,7 @@ def test_storage_demand_controller(subtests):
     # Run the test
     with subtests.test("Check output"):
         assert pytest.approx([0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]) == prob.get_val(
-            "hydrogen_set_point", units="kg/h"
+            "net_hydrogen_out", units="kg/h"
         )
 
     with subtests.test("Check curtailment"):
@@ -247,8 +247,8 @@ def test_storage_demand_controller_round_trip_efficiency(subtests):
     # Run the test
     with subtests.test("Check output"):
         assert pytest.approx(
-            prob_ioe.get_val("hydrogen_set_point", units="kg/h")
-        ) == prob_rte.get_val("hydrogen_set_point", units="kg/h")
+            prob_ioe.get_val("net_hydrogen_out", units="kg/h")
+        ) == prob_rte.get_val("net_hydrogen_out", units="kg/h")
 
     with subtests.test("Check curtailment"):
         assert pytest.approx(
@@ -334,7 +334,7 @@ def test_generic_storage_demand_controller(subtests):
     # # Run the test
     with subtests.test("Check output"):
         assert pytest.approx([0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]) == prob.get_val(
-            "hydrogen_set_point"
+            "net_hydrogen_out"
         )
 
     with subtests.test("Check curtailment"):

@@ -92,7 +92,7 @@ class SimpleGenericStorage(PerformanceModelBaseClass):
             desc="Storage charge rate",
         )
 
-        if self.config.charge_equals_discharge:
+        if not self.config.charge_equals_discharge:
             self.add_input(
                 "max_discharge_rate",
                 val=self.config.max_discharge_rate,
