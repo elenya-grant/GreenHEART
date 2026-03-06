@@ -273,7 +273,7 @@ class DemandOpenLoopStorageController(DemandOpenLoopControlBase):
         if self.config.charge_equals_discharge:
             max_discharge_rate = inputs["max_charge_rate"].item()
         else:
-            max_discharge_rate = float(self.config.max_discharge_rate)
+            max_discharge_rate = float(inputs["max_discharge_rate"].item())
         charge_efficiency = float(self.config.charge_efficiency)
         discharge_efficiency = float(self.config.discharge_efficiency)
 

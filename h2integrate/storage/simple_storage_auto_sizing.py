@@ -15,7 +15,7 @@ class StorageSizingModelConfig(BaseConfig):
     """
 
     commodity: str = field(default="hydrogen")
-    commodity_rate_units: str = field(default="kg/h")  # TODO: update to commodity_rate_units
+    commodity_rate_units: str = field(default="kg/h")
     demand_profile: int | float | list = field(default=0.0)
 
 
@@ -128,6 +128,7 @@ class StorageAutoSizingModel(PerformanceModelBaseClass):
             )  # TODO: update demand based on end-use needs
 
         # The commodity_set_point is the production set by the controller
+        # This is negative for charging and positive for discharging
         desired_commodity_production = inputs[f"{self.commodity}_set_point"]
 
         # TODO: SOC is just an absolute value and is not a percentage. Ideally would calculate as shortfall in future.
@@ -215,3 +216,13 @@ class StorageAutoSizingModel(PerformanceModelBaseClass):
 
         # Capacity factor is total discharged commodity / maximum discharged commodity possible
         outputs["capacity_factor"] = outputs[f"total_{self.commodity}_produced"] / max_production
+
+    def simulate(
+        self,
+        storage_dispatch_commands,
+        charge_rate: float,
+        discharge_rate: float,
+        storage_capacity: float,
+        **kwargs,
+    ):
+        pass
