@@ -124,23 +124,17 @@ class PyomoRuleStorageBaseclass:
             units=pyo.units.hr,
         )
         pyomo_model.minimum_storage = pyo.Param(
-            doc=pyomo_model.name
-            + " minimum storage rating ["
-            + self.config.commodity_rate_units
-            + "]",
+            doc=pyomo_model.name + " minimum storage rating [" + self.commodity_storage_units + "]",
             default=0.0,
             within=pyo.NonNegativeReals,
             mutable=True,
-            units=eval("pyo.units." + self.config.commodity_rate_units),
+            units=eval("pyo.units." + self.commodity_storage_units),
         )
         pyomo_model.maximum_storage = pyo.Param(
-            doc=pyomo_model.name
-            + " maximum storage rating ["
-            + self.config.commodity_rate_units
-            + "]",
+            doc=pyomo_model.name + " maximum storage rating [" + self.commodity_storage_units + "]",
             within=pyo.NonNegativeReals,
             mutable=True,
-            units=eval("pyo.units." + self.config.commodity_rate_units),
+            units=eval("pyo.units." + self.commodity_storage_units),
         )
         pyomo_model.minimum_soc = pyo.Param(
             doc=pyomo_model.name + " minimum state-of-charge [-]",
@@ -179,11 +173,11 @@ class PyomoRuleStorageBaseclass:
         ##################################
 
         pyomo_model.capacity = pyo.Param(
-            doc=pyomo_model.name + " capacity [" + self.config.commodity_rate_units + "]",
+            doc=pyomo_model.name + " capacity [" + self.commodity_storage_units + "]",
             default=self.config.max_capacity,
             within=pyo.NonNegativeReals,
             mutable=True,
-            units=eval("pyo.units." + self.config.commodity_rate_units),
+            units=eval("pyo.units." + self.commodity_storage_units),
         )
 
     def _create_variables(self, pyomo_model: pyo.ConcreteModel, t):
@@ -224,24 +218,24 @@ class PyomoRuleStorageBaseclass:
             units=pyo.units.dimensionless,
         )
         pyomo_model.charge_commodity = pyo.Var(
-            doc=self.config.commodity
+            doc=self.commodity_name
             + " into "
             + pyomo_model.name
             + " ["
-            + self.config.commodity_rate_units
+            + self.commodity_storage_units
             + "]",
             domain=pyo.NonNegativeReals,
-            units=eval("pyo.units." + self.config.commodity_rate_units),
+            units=eval("pyo.units." + self.commodity_storage_units),
         )
         pyomo_model.discharge_commodity = pyo.Var(
-            doc=self.config.commodity
+            doc=self.commodity_name
             + " out of "
             + pyomo_model.name
             + " ["
-            + self.config.commodity_rate_units
+            + self.commodity_storage_units
             + "]",
             domain=pyo.NonNegativeReals,
-            units=eval("pyo.units." + self.config.commodity_rate_units),
+            units=eval("pyo.units." + self.commodity_storage_units),
         )
 
     def _create_constraints(self, pyomo_model: pyo.ConcreteModel, t):

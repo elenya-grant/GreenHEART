@@ -6,9 +6,16 @@ from attrs import field, define
 
 from h2integrate.core.utilities import merge_shared_inputs
 from h2integrate.core.validators import range_val_or_none
+from h2integrate.control.control_rules.plant_dispatch_model import PyomoDispatchPlantModel
 from h2integrate.control.control_strategies.pyomo_controller_baseclass import (
     PyomoControllerBaseClass,
     PyomoControllerBaseConfig,
+)
+from h2integrate.control.control_rules.converters.generic_converter_refact import (
+    PyomoDispatchGenericConverter,
+)
+from h2integrate.control.control_rules.storage.pyomo_storage_rule_baseclass_refact import (
+    PyomoRuleStorageBaseclass,
 )
 
 
@@ -264,6 +271,7 @@ class HeuristicLoadFollowingController(PyomoControllerBaseClass):
     def initialize_parameters(self, inputs):
         """Initializes parameters."""
 
+        self.hybrid_dispatch_model = self._create_dispatch_optimization_model()
         self.minimum_storage = 0.0
         self.maximum_storage = inputs["storage_capacity"][0]
         self.minimum_soc = self.config.min_charge_fraction
@@ -599,3 +607,49 @@ class HeuristicLoadFollowingController(PyomoControllerBaseClass):
         efficiency = self._check_efficiency_value(efficiency)
         for t in self.blocks.index_set():
             self.blocks[t].discharge_efficiency = round(efficiency, self.config.round_digits)
+
+    def _create_dispatch_optimization_model(self):
+        """
+        Creates monolith dispatch model by creating pyomo models for each technology, then
+        aggregating them into hybrid_rule
+        """
+        model = pyomo.ConcreteModel(name="hybrid_dispatch")
+        #################################
+        # Sets                          #
+        #################################
+        model.forecast_horizon = pyomo.Set(
+            doc="Set of time periods in time horizon",
+            initialize=range(self.config.n_control_window),
+        )
+        for tech in self.source_techs:
+            if tech == self.dispatch_tech[0]:
+                dispatch = PyomoRuleStorageBaseclass(
+                    self.commodity_info,
+                    model,
+                    model.forecast_horizon,
+                    self.config.round_digits,
+                    self.config.time_duration,
+                    block_set_name=f"{tech}_rule",
+                )
+                self.pyomo_model.__setattr__(f"{tech}_rule", dispatch)
+            else:
+                dispatch = PyomoDispatchGenericConverter(
+                    self.commodity_info,
+                    model,
+                    model.forecast_horizon,
+                    self.config.round_digits,
+                    self.config.time_duration,
+                    block_set_name=f"{tech}_rule",
+                )
+                self.pyomo_model.__setattr__(f"{tech}_rule", dispatch)
+
+        # Create hybrid pyomo model, inputting individual technology models
+        self.hybrid_dispatch_rule = PyomoDispatchPlantModel(
+            model,
+            model.forecast_horizon,
+            self.source_techs,
+            self.pyomo_model,
+            self.config.time_weighting_factor,
+            self.config.round_digits,
+        )
+        return model

@@ -85,12 +85,12 @@ class PyomoDispatchGenericConverter:
         """
         setattr(
             pyomo_model,
-            f"{tech_name}_{self.config.commodity}",
+            f"{tech_name}_{self.commodity_name}",
             pyo.Var(
-                doc=f"{self.config.commodity} generation \
-                    from {tech_name} [{self.config.commodity_rate_units}]",
+                doc=f"{self.commodity_name} generation \
+                    from {tech_name} [{self.commodity_storage_units}]",
                 domain=pyo.NonNegativeReals,
-                units=eval("pyo.units." + self.config.commodity_rate_units),
+                units=eval("pyo.units." + self.commodity_storage_units),
                 initialize=0.0,
             ),
         )
@@ -109,8 +109,8 @@ class PyomoDispatchGenericConverter:
             f"{tech_name}_port",
             Port(
                 initialize={
-                    f"{tech_name}_{self.config.commodity}": getattr(
-                        pyomo_model, f"{tech_name}_{self.config.commodity}"
+                    f"{tech_name}_{self.commodity_name}": getattr(
+                        pyomo_model, f"{tech_name}_{self.commodity_name}"
                     )
                 }
             ),
