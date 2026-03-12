@@ -325,8 +325,6 @@ class DemandOpenLoopStorageController(om.ExplicitComponent):
         # max_charge_input / max_discharge_input are the hardware rate limits
         # expressed in *pre-efficiency* rate units so they can be compared
         # directly against the SOC headroom and the raw command magnitude.
-        # max_charge_input = charge_rate / charge_eff
-        # max_discharge_input = discharge_rate / discharge_eff
 
         max_capacity = inputs["max_capacity"].item()
 
@@ -346,35 +344,42 @@ class DemandOpenLoopStorageController(om.ExplicitComponent):
             input_flow = inputs[f"{commodity}_in"][t]
 
             # Calculate the available charge/discharge capacity
-            available_charge = float((soc_max - soc) * max_capacity)
-            available_discharge = float((soc - soc_min) * max_capacity)
-
-            # Initialize persistent variables for curtailment and missed load
-            unused_input = 0.0
-            charge = 0.0
 
             # Determine the output flow based on demand_t and SOC
             if demand_t > input_flow:
+                # available discharge via headroom, battery perspective
+                available_discharge = float((soc - soc_min) * max_capacity)
+
                 # Discharge storage to meet demand.
                 # `discharge_needed` is as seen by the storage
-                discharge_needed = (demand_t - input_flow) / discharge_eff
+                discharge_needed = demand_t - input_flow
                 # `discharge` is as seen by the storage, but `max_discharge_rate` is as observed
                 # outside the storage
                 discharge = (
                     min(
-                        discharge_needed,
+                        discharge_needed / discharge_eff,
                         available_discharge,
                         discharge_rate / discharge_eff,
                     )
-                    * discharge_eff
+                    # * discharge_eff #NOTE: change
                 )
+                # how much energy taken out of battery
 
                 soc -= discharge / max_capacity  # soc is a ratio with value between 0 and 1
                 # output is as observed outside the storage, so we need to adjust `discharge` by
                 # applying `discharge_efficiency`.
-                total_output_array[t] = input_flow + discharge
-                output_array[t] = discharge
+                total_output_array[t] = input_flow + discharge * discharge_eff
+                output_array[t] = (
+                    discharge * discharge_eff
+                )  # this causes fail with dispatched_electricity
             else:
+                # charging efficiency going to impact input, have to put in more electricity
+                # than you're actually storing
+                # discharge efficiency is you have to discharge more than you actually output
+
+                # Available charge via headroom
+                available_charge = float((soc_max - soc) * max_capacity)
+
                 # Charge storage with unused input
                 # `unused_input` is as seen outside the storage
                 unused_input = input_flow - demand_t
@@ -382,12 +387,16 @@ class DemandOpenLoopStorageController(om.ExplicitComponent):
                 # `charge` is as seen by the storage, but the things being compared should all be as
                 # seen outside the storage so we need to adjust `available_charge` outside the
                 # storage view and the final result back into the storage view.
-                charge = min(unused_input, available_charge / charge_eff, charge_rate) * charge_eff
+                charge = min(
+                    unused_input, available_charge / charge_eff, charge_rate
+                )  # * charge_eff
 
-                output_array[t] = -1 * charge
+                soc += (
+                    charge * charge_eff / max_capacity
+                )  # soc is a ratio with value between 0 and 1
+
+                output_array[t] = -1 * charge  # /charge_eff
                 total_output_array[t] = demand_t
-
-                soc += charge / max_capacity  # soc is a ratio with value between 0 and 1
 
             # Ensure SOC stays within bounds
             soc = max(soc_min, min(soc_max, soc))
