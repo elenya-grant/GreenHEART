@@ -30,29 +30,34 @@ updated_driver = update_defaults(
 )
 driver_config["driver"].update(updated_driver)
 
+cases_to_tech_config = {"h2a_lite": "tech_config.yaml", "reeds": "tech_config_h2a.yaml"}
 # Load plant and tech configs
 plant_config = load_plant_yaml("plant_config.yaml")
-tech_config = load_tech_yaml("tech_config_h2a.yaml")
 
-h2i_config = {
-    "name": "H2Integrate_config",
-    "system_summary": "SMR",
-    "driver_config": driver_config,
-    "technology_config": tech_config,
-    "plant_config": plant_config,
-}
+for case_name, tech_config_filename in cases_to_tech_config.items():
+    tech_config = load_tech_yaml(tech_config_filename)
+    driver_config = load_driver_yaml("driver_config.yaml")
+    driver_config["general"].update({"folder_output": case_name})
 
-h2i = H2IntegrateModel(h2i_config)
+    h2i_config = {
+        "name": "H2Integrate_config",
+        "system_summary": "SMR",
+        "driver_config": driver_config,
+        "technology_config": tech_config,
+        "plant_config": plant_config,
+    }
 
-# Run the model
-h2i.run()
+    h2i = H2IntegrateModel(h2i_config)
 
-# Post-process the results
-h2i.post_process(summarize_sql=True)
+    # Run the model
+    h2i.run()
 
-csv_fpath = Path(str(h2i.recorder_path).replace(".sql", ".csv"))
-df = pd.read_csv(csv_fpath)
-df["finance_subgroup_hydrogen.LCOH (USD/kg)"].mean()
-print(f"min LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].min()}")
-print(f"average LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].mean()}")
-print(f"max LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].max()}")
+    # Post-process the results
+    h2i.post_process(summarize_sql=True)
+
+    csv_fpath = Path(str(h2i.recorder_path).replace(".sql", ".csv"))
+    df = pd.read_csv(csv_fpath)
+    df["finance_subgroup_hydrogen.LCOH (USD/kg)"].mean()
+    print(f"min LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].min()}")
+    print(f"average LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].mean()}")
+    print(f"max LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].max()}")
