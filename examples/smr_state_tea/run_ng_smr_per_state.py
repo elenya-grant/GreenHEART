@@ -30,7 +30,7 @@ updated_driver = update_defaults(
 )
 driver_config["driver"].update(updated_driver)
 
-cases_to_tech_config = {"h2a_lite": "tech_config.yaml", "reeds": "tech_config_h2a.yaml"}
+cases_to_tech_config = {"h2a_lite": "tech_config_h2a.yaml", "reeds": "tech_config.yaml"}
 # Load plant and tech configs
 plant_config = load_plant_yaml("plant_config.yaml")
 
@@ -53,11 +53,11 @@ for case_name, tech_config_filename in cases_to_tech_config.items():
     h2i.run()
 
     # Post-process the results
-    h2i.post_process(summarize_sql=True)
+    h2i.post_process(print_results=False, summarize_sql=True)
 
     csv_fpath = Path(str(h2i.recorder_path).replace(".sql", ".csv"))
     df = pd.read_csv(csv_fpath)
-    df["finance_subgroup_hydrogen.LCOH (USD/kg)"].mean()
+    print(f"{case_name}:")
     print(f"min LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].min()}")
     print(f"average LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].mean()}")
     print(f"max LCOH is: {df['finance_subgroup_hydrogen.LCOH (USD/kg)'].max()}")

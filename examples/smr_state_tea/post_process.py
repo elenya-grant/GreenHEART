@@ -79,6 +79,6 @@ for case in cases:
     )
     cols_to_save = [*new_cols_df, "NG Price (USD/MMBtu)", "LCOH (USD/kg)"]
 
-    output_fpath = Path(__file__).parent / f"{case}_summary_results.csv"
+    output_fpath = Path(__file__).parent / f"smr_tea_{case}_summary_results.csv"
 
     df[cols_to_save].to_csv(output_fpath, index=False)
