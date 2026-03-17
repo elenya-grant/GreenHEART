@@ -145,7 +145,7 @@ class SteamMethaneReformerPerformanceModel(PerformanceModelBaseClass):
         )
 
         self.add_output(
-            "energy_conversion_ratio",
+            "total_energy_conversion_ratio",
             val=0.0,
             shape=1,
             units="kW*h/kg",
@@ -171,7 +171,7 @@ class SteamMethaneReformerPerformanceModel(PerformanceModelBaseClass):
         # calculate max input and output
         system_capacity_kg_per_hour = inputs["system_capacity"] * (
             1000 / 24
-        )  # plant capacity in kg/h
+        )  # plant capacity in kg/h from tonnes per day
         natural_gas_usage_mmbtu_per_kg = inputs["natural_gas_usage_rate"]
         max_natural_gas_consumption = system_capacity_kg_per_hour * natural_gas_usage_mmbtu_per_kg
         electricity_usage_kWh_per_kg = inputs["electricity_usage_rate"]
@@ -210,23 +210,22 @@ class SteamMethaneReformerPerformanceModel(PerformanceModelBaseClass):
         hydrogen_out = np.minimum.reduce([hydrogen_out_ng, hydrogen_out_elec])
 
         outputs["hydrogen_out"] = hydrogen_out
-        outputs["natural_gas_consumed"] = natural_gas_consumed
-        outputs["electricity_consumed"] = electricity_consumed
+        outputs["natural_gas_consumed"] = hydrogen_out * natural_gas_usage_mmbtu_per_kg
+        outputs["electricity_consumed"] = hydrogen_out * electricity_usage_kWh_per_kg
 
         outputs["rated_hydrogen_production"] = system_capacity_kg_per_hour  # kg/h
 
-        # Convert HHV of H2 from MJ/kg to kW*h/kg
+        # Convert natural gas usage from MMBtu/kg to kW*h/kg
         energy_conversion_ratio_ng = units.convert_units(
             inputs["natural_gas_usage_rate"], "MMBtu/kg", "kW*h/kg"
         )
         total_energy_conversion_ratio = (
             energy_conversion_ratio_ng + inputs["electricity_usage_rate"]
         )
-        # hhv_ch4_kWh_per_kg = HHV_CH4_MJ_PER_KG / (3600.0 * 0.001)
-        # hhv_h2_kWh_per_kg = inputs["electricity_usage_rate"] #HHV_H2_MJ_PER_KG / (3600.0 * 0.001)
+
         outputs["electrical_rated_hydrogen_production"] = (
             system_capacity_kg_per_hour * total_energy_conversion_ratio
-        ) / 1000  # convert kg/h to MW using HHV of hydrogen
+        ) / 1000  # convert kg/h to MW using energy conversion ratio
 
         max_production = system_capacity_kg_per_hour * len(hydrogen_out) * (self.dt / 3600)
 
@@ -238,7 +237,7 @@ class SteamMethaneReformerPerformanceModel(PerformanceModelBaseClass):
             1 / self.fraction_of_year_simulated
         )
         outputs["unmet_hydrogen_demand"] = inputs["hydrogen_demand"] - hydrogen_out
-        outputs["energy_conversion_ratio"] = total_energy_conversion_ratio
+        outputs["total_energy_conversion_ratio"] = total_energy_conversion_ratio
 
 
 @define(kw_only=True)
@@ -282,7 +281,6 @@ class SteamMethaneReformerCostModel(CostModelBaseClass):
 
         super().setup()
 
-        # Add inputs specific to the cost model with config values as defaults
         self.add_input(
             "annual_hydrogen_produced",
             val=0.0,
@@ -302,6 +300,8 @@ class SteamMethaneReformerCostModel(CostModelBaseClass):
             units="kW",
             desc="Electrical equivalent rated hydrogen production from performance model",
         )
+
+        # Add inputs specific to the cost model with config values as defaults
         self.add_input(
             "unit_capex",
             val=self.config.capex_per_kw,
@@ -341,10 +341,7 @@ class SteamMethaneReformerCostModel(CostModelBaseClass):
 
         hydrogen_out = inputs["annual_hydrogen_produced"]  # kg/year annual profile
 
-        # Convert HHV of H2 from MJ/kg to kW*h/kg
-        # hhv_h2_kWh_per_kg = inputs["electricity_usage_rate"] #HHV_H2_MJ_PER_KG / (3600.0 * 0.001)
-
-        # Convert the variable O&M from USD/kWh to USD/kg using the HHV of H2
+        # Convert the variable O&M from USD/kWh to USD/kg using the energy conversion ratio
         # USD/kW*h * kW*h/kg = USD/kg
         variable_opex_per_kg = variable_opex_per_kwh * inputs["total_energy_conversion_ratio"][0]
 
