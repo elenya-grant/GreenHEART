@@ -1,3 +1,4 @@
+import numpy as np
 import PySAM.Pvwattsv8 as Pvwatts
 from attrs import field, define
 
@@ -162,6 +163,34 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
             desc="PV rated capacity in DC",
         )
         self.add_output("system_capacity_AC", val=0.0, units="kW", desc="PV rated capacity in AC")
+        self.add_output(
+            "total_dc_electricity_per_month",
+            val=0.0,
+            shape=12,
+            units="kW*h",
+            desc="Monthly DC output power",
+        )
+        self.add_output(
+            "total_ac_electricity_per_month",
+            val=0.0,
+            shape=12,
+            units="kW*h",
+            desc="Monthly AC output power",
+        )
+        self.add_output(
+            "ac_electricity_out",
+            val=0.0,
+            shape=self.n_timesteps,
+            units="kW",
+            desc="AC output power profile",
+        )
+        self.add_output(
+            "dc_electricity_out",
+            val=0.0,
+            shape=self.n_timesteps,
+            units="kW",
+            desc="DC output power profile",
+        )
 
         if self.design_config.create_model_from == "default":
             self.system_model = Pvwatts.default(self.design_config.config_name)
@@ -298,7 +327,20 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
         self.system_model.execute(0)
 
         # assign outputs
-        outputs["electricity_out"] = self.system_model.Outputs.gen  # kW-dc
+        outputs["electricity_out"] = self.system_model.Outputs.gen  # kW-AC
+        outputs["total_dc_electricity_per_month"] = (
+            self.system_model.Outputs.dc_monthly
+        )  # kW*h-DC/month
+        outputs["total_ac_electricity_per_month"] = (
+            self.system_model.Outputs.ac_monthly
+        )  # kW*h-AC/month
+        outputs["ac_electricity_out"] = (
+            np.array(self.system_model.Outputs.ac) / 1e3
+        )  # W-AC -> kW-AC
+        outputs["dc_electricity_out"] = (
+            np.array(self.system_model.Outputs.dc) / 1e3
+        )  # W-DC -> kW-DC
+
         pv_capacity_kWdc = self.system_model.value("system_capacity")
         dc_ac_ratio = self.system_model.value("dc_ac_ratio")
         outputs["system_capacity_AC"] = pv_capacity_kWdc / dc_ac_ratio
