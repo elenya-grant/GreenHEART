@@ -18,7 +18,7 @@ h2i.prob.set_val("grid_buy.interconnection_size", load_mw * 1e3, units="MW")
 # Run the model
 h2i.run()
 
-from_grid = h2i.prob.get_val("grid_buy.electricity_out", units="MW")
+from_grid = h2i.prob.get_val("grid_buy.electricity_out", units="MW")  # electricity_bought
 unmet_dmd = h2i.prob.get_val("electrical_load_demand.total_unmet_electricity_demand", units="GW*h")
 print(f"Max bought from grid: {from_grid.max()}")
 print(f"Total unmet demand: {unmet_dmd[0]:.2f} GWh")

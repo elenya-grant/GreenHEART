@@ -15,7 +15,7 @@ technology_interconnections:
   - [wind, combiner, electricity, cable]
   - [grid_buy, combiner, electricity, cable]
   - [combiner, electrical_load_demand, electricity, cable]
-  - [electrical_load_demand, grid_buy, [unmet_electricity_demand_out, electricity_demand]]
+  - [electrical_load_demand, grid_buy, [unmet_electricity_demand_out, electricity_out]]
 resource_to_tech_connections: [[site.wind_resource, wind, wind_resource_data]]
 finance_parameters:
   finance_groups:
