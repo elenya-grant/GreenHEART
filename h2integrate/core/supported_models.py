@@ -182,6 +182,9 @@ from h2integrate.control.control_rules.converters.generic_converter_min_operatin
 from h2integrate.control.control_strategies.storage.demand_openloop_storage_controller import (
     DemandOpenLoopStorageController,
 )
+from h2integrate.control.control_strategies.converters.demand_openloop_converter_controller import (
+    DemandOpenloopConverterController,
+)
 
 
 supported_models = {
@@ -300,6 +303,7 @@ supported_models = {
     "OptimizedDispatchStorageController": OptimizedDispatchStorageController,
     "GenericDemandComponent": GenericDemandComponent,
     "FlexibleDemandComponent": FlexibleDemandComponent,
+    "DemandOpenloopConverterController": DemandOpenloopConverterController,
     # Dispatch
     "PyomoDispatchGenericConverter": PyomoDispatchGenericConverter,
     "PyomoRuleStorageBaseclass": PyomoRuleStorageBaseclass,

@@ -103,7 +103,7 @@ class NaturalGasPerformanceModel(PerformanceModelBaseClass):
 
         # Default the electricity demand input as the rated capacity
         self.add_input(
-            f"{self.commodity}_demand",
+            f"{self.commodity}_set_point",
             val=self.config.system_capacity_mw,
             shape=n_timesteps,
             units=self.commodity_rate_units,
@@ -149,9 +149,9 @@ class NaturalGasPerformanceModel(PerformanceModelBaseClass):
 
         # electrical demand, saturated at maximum rated system capacity
         electricity_demand = np.where(
-            inputs["electricity_demand"] > system_capacity,
+            inputs["electricity_set_point"] > system_capacity,
             system_capacity,
-            inputs["electricity_demand"],
+            inputs["electricity_set_point"],
         )
         natural_gas_demand = electricity_demand * heat_rate_mmbtu_per_mwh
 
@@ -180,7 +180,7 @@ class NaturalGasPerformanceModel(PerformanceModelBaseClass):
         outputs["annual_electricity_produced"] = outputs["total_electricity_produced"] * (
             1 / self.fraction_of_year_simulated
         )
-        outputs["unmet_electricity_demand"] = inputs["electricity_demand"] - electricity_out
+        outputs["unmet_electricity_demand"] = inputs["electricity_set_point"] - electricity_out
 
 
 @define(kw_only=True)
