@@ -614,23 +614,23 @@ class H2IntegrateModel:
                     f"{tech_name}.{commodity}_out",
                     f"system_level_controller.{tech_name}_{commodity}_out",
                 )
-                if tech_list == "curtailable_techs":
-                    self.plant.connect(
-                        f"{tech_name}.rated_{commodity}_production",
-                        f"system_level_controller.{tech_name}_rated_{commodity}_production",
-                    )
+                # if tech_list == "curtailable_techs":
+                self.plant.connect(
+                    f"{tech_name}.rated_{commodity}_production",
+                    f"system_level_controller.{tech_name}_rated_{commodity}_production",
+                )
                 self.plant.connect(
                     f"system_level_controller.{tech_name}_{commodity}_set_point",
                     f"{tech_name}.{commodity}_set_point",
                 )
 
         # Dispatchable and storage techs: also connect rated production
-        for tech_list in ["dispatchable_techs", "storage_techs"]:
-            for tech_name in slc_config[tech_list]:
-                self.plant.connect(
-                    f"{tech_name}.rated_{commodity}_production",
-                    f"system_level_controller.{tech_name}_rated_{commodity}_production",
-                )
+        # for tech_list in ["dispatchable_techs", "storage_techs"]:
+        #     for tech_name in slc_config[tech_list]:
+        #         self.plant.connect(
+        #             f"{tech_name}.rated_{commodity}_production",
+        #             f"system_level_controller.{tech_name}_rated_{commodity}_production",
+        #         )
 
         # 4. For cost-aware strategies, connect marginal costs from cost models
         if strategy_name in ("cost_minimization", "profit_maximization"):
