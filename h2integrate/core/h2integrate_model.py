@@ -521,7 +521,27 @@ class H2IntegrateModel:
                 dispatchable_techs.append(tech_name)
             elif classifier == "storage":
                 storage_techs.append(tech_name)
+        # Classify technologies based on their output commodity (or commodities)
+        G = nx.DiGraph()
+        for connection in self.plant_config["technology_interconnections"]:
+            source = connection[0]
+            destination = connection[1]
+            if len(connection) == 4:
+                G.add_edge(source, destination, commodity=connection[2])
+            else:
+                G.add_edge(source, destination)
 
+        # Use a set to remove duplicates (in case one tech produces multiple commodities)
+        sources_to_commodities = {
+            (e[0], e[-1]) for e in G.edges(data="commodity") if e[-1] is not None
+        }
+
+        # Remove feedstocks and connectors
+        techs_to_connect = set(curtailable_techs + dispatchable_techs + storage_techs)
+        tech_to_commodities = {
+            (e[0], e[-1]) for e in sources_to_commodities if e[0] in techs_to_connect
+        }
+        slc_config["tech_to_commodity"] = tech_to_commodities
         # Store classification results in plant_config for SLC component
         slc_config["commodity"] = commodity
         slc_config["commodity_units"] = commodity_units
@@ -610,19 +630,23 @@ class H2IntegrateModel:
         # Dispatchable and storage techs: read output and write set_point
         for tech_list in ["curtailable_techs", "dispatchable_techs", "storage_techs"]:
             for tech_name in slc_config[tech_list]:
-                self.plant.connect(
-                    f"{tech_name}.{commodity}_out",
-                    f"system_level_controller.{tech_name}_{commodity}_out",
-                )
-                # if tech_list == "curtailable_techs":
-                self.plant.connect(
-                    f"{tech_name}.rated_{commodity}_production",
-                    f"system_level_controller.{tech_name}_rated_{commodity}_production",
-                )
-                self.plant.connect(
-                    f"system_level_controller.{tech_name}_{commodity}_set_point",
-                    f"{tech_name}.{commodity}_set_point",
-                )
+                tech_commodities = [
+                    e[1] for e in slc_config["tech_to_commodity"] if e[0] == tech_name
+                ]
+                for commodity in tech_commodities:
+                    self.plant.connect(
+                        f"{tech_name}.{commodity}_out",
+                        f"system_level_controller.{tech_name}_{commodity}_out",
+                    )
+                    # if tech_list == "curtailable_techs":
+                    self.plant.connect(
+                        f"{tech_name}.rated_{commodity}_production",
+                        f"system_level_controller.{tech_name}_rated_{commodity}_production",
+                    )
+                    self.plant.connect(
+                        f"system_level_controller.{tech_name}_{commodity}_set_point",
+                        f"{tech_name}.{commodity}_set_point",
+                    )
 
         # Dispatchable and storage techs: also connect rated production
         # for tech_list in ["dispatchable_techs", "storage_techs"]:
