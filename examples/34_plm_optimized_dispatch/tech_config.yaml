@@ -65,3 +65,28 @@ technologies:
         commodity: electricity
         commodity_rate_units: kW
         demand_profile: 100
+  combiner:
+    performance_model:
+      model: GenericCombinerPerformanceModel
+    model_inputs:
+      performance_parameters:
+        commodity: electricity
+        commodity_rate_units: kW
+  electricity_feedstock:
+    performance_model:
+      model: FeedstockPerformanceModel
+    # cost_model:
+    #   model: FeedstockCostModel
+    model_inputs:
+      # shared_parameters:
+      performance_parameters:
+        commodity: electricity
+        commodity_rate_units: kW
+      # performance_parameters:
+        rated_capacity: 5000.0
+      # cost_parameters:
+      #   cost_year: 2023
+      #   commodity_amount_units: MMBtu
+      #   price: 4.2  # USD/commodity_amount_units
+      #   annual_cost: 0.  # USD
+      #   start_up_cost: 100000.  # USD

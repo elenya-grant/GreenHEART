@@ -166,6 +166,12 @@ class PeakLoadManagementOptimizedStorageController(PyomoStorageControllerBaseCla
         self.n_timesteps = int(sim["n_timesteps"])  # number of "dt"s in the simulation
         self.dt_seconds = int(sim["dt"])  # length of each timestep in seconds
 
+        self.add_output(
+            "commodity_purchase_set_point",
+            val=0.0,
+            shape=self.n_timesteps,
+            units=self.config.commodity_rate_units,
+        )
         # n_control_window_hours is stored in hours; convert to timesteps now that dt is known.
         n_cw_steps = max(1, int(round(self.config.n_control_window_hours * 3600 / self.dt_seconds)))
         object.__setattr__(self.config, "n_control_window_hours", n_cw_steps)
@@ -230,7 +236,10 @@ class PeakLoadManagementOptimizedStorageController(PyomoStorageControllerBaseCla
                 ``'pyomo_dispatch_solver'`` is set to the callable
                 returned by `pyomo_setup`.
         """
+        self.updated_initial_soc = self.config.init_soc_fraction
+        self.commodity_purcahse_set_point = np.zeros(self.n_timesteps)
         discrete_outputs["pyomo_dispatch_solver"] = self.pyomo_setup(discrete_inputs, inputs)
+        outputs["commodity_purchase_set_point"] = self.commodity_purcahse_set_point
 
     def pyomo_setup(self, discrete_inputs, om_inputs):
         """Return the rolling-horizon dispatch solver callable.
@@ -320,8 +329,14 @@ class PeakLoadManagementOptimizedStorageController(PyomoStorageControllerBaseCla
                         events_used_per_month[month] += 1
 
                 # Run the performance model for this window.
+                storage_dispatch_cmds = self._get_storage_dispatch_commands()
+                # soc0_commodity = self.updated_initial_soc * storage_capacity
+                self.updated_initial_soc + (
+                    np.cumsum(-1 * np.array(storage_dispatch_cmds)) / storage_capacity
+                )
+
                 storage_out_window, soc_window = performance_model(
-                    self._get_storage_dispatch_commands(),
+                    storage_dispatch_cmds,
                     **performance_model_kwargs,
                     sim_start_index=window_start,
                 )
@@ -335,6 +350,9 @@ class PeakLoadManagementOptimizedStorageController(PyomoStorageControllerBaseCla
 
                 storage_out[window_start : window_start + window_len] = storage_out_window
                 soc_out[window_start : window_start + window_len] = soc_window
+                self._update_commodity_purchase_set_point(
+                    window_start, window_len, storage_dispatch_cmds
+                )
 
             return storage_out, soc_out
 
@@ -751,3 +769,8 @@ class PeakLoadManagementOptimizedStorageController(PyomoStorageControllerBaseCla
             pyomo.value(self.dr_model.p_discharge[t]) - pyomo.value(self.dr_model.p_charge[t])  # type: ignore[index]
             for t in self.dr_model.T
         ]
+
+    def _update_commodity_purchase_set_point(self, window_start, window_len, storage_cmd_window):
+        self.commodity_purcahse_set_point[window_start : window_start + window_len] = np.where(
+            np.array(storage_cmd_window) < 0, -1 * np.array(storage_cmd_window), 0.0
+        )
