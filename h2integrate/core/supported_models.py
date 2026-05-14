@@ -374,4 +374,5 @@ strategy_map = {
     "DemandFollowingControl": DemandFollowingControl,
     "CostMinimizationControl": CostMinimizationControl,
     "ProfitMaximizationControl": ProfitMaximizationControl,
+    "PeakLoadManagementOptimizedStorageController": (PeakLoadManagementOptimizedStorageController),
 }

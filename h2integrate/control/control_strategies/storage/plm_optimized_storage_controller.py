@@ -18,6 +18,47 @@ from h2integrate.control.control_strategies.pyomo_storage_controller_baseclass i
 )
 
 
+class SOCTracker:
+    def __init__(
+        self,
+        init_soc0,
+        storage_capacity,
+        soc_fraction_bounds,
+        n_timesteps,
+        dt,
+        charge_eff=1.0,
+        discharge_eff=1.0,
+    ):
+        self.soc_min, self.soc_max = soc_fraction_bounds
+        self.t = 0
+        self.current_soc = init_soc0  # current soc
+        self.charge_eff = charge_eff
+        self.discharge_eff = discharge_eff
+        self.storage_capacity = storage_capacity
+        self.soc_amount = np.zeros(n_timesteps)
+        self.soc_percent = np.zeros(n_timesteps)
+        self.dt_hr = dt / 3600
+
+    def update_soc(self, storage_cmds):
+        # for t, cmd in storage_cmds:
+        soc = float(self.current_soc)
+        for _i, cmd in enumerate(storage_cmds):
+            if cmd < 0.0:
+                headroom = (self.soc_max - soc) * self.storage_capacity / self.dt_hr
+                actual_charge = max(0.0, min(headroom / self.charge_eff, -cmd))
+                soc += actual_charge / self.storage_capacity
+            else:
+                headroom = (soc - self.soc_min) * self.storage_capacity / self.dt_hr
+                actual_discharge = max(0.0, min(headroom, cmd / self.discharge_eff))
+                soc -= actual_discharge / self.storage_capacity
+
+            self.soc_percent[self.t] = soc * 100.0
+            self.soc_amount[self.t] = soc * self.storage_capacity
+            self.t += 1
+        self.current_soc = soc
+        return self.soc_amount[self.t - len(storage_cmds) : self.t]
+
+
 @define
 class PeakLoadManagementOptimizedControllerConfig(PyomoStorageControllerBaseConfig):
     """Configuration for the Peak Load Management optimized storage controller.
