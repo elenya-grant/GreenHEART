@@ -1,3 +1,6 @@
+import warnings
+
+import numpy as np
 import PySAM.Pvwattsv8 as Pvwatts
 from attrs import field, define
 
@@ -78,6 +81,9 @@ class PYSAMSolarPlantPerformanceModelDesignConfig(BaseConfig):
 
     pysam_options: dict = field(default={})
 
+    use_cumulative_degradation: bool = field(default=False)
+    degradation_rate_fraction: list | np.ndarray | float = field(default=None)
+
     def __attrs_post_init__(self):
         if self.create_model_from == "new" and not bool(self.pysam_options):
             msg = (
@@ -120,6 +126,47 @@ class PYSAMSolarPlantPerformanceModelDesignConfig(BaseConfig):
                     "performance parameter."
                 )
                 raise ValueError(msg)
+
+            deg_in_pysamopt = self.pysam_options.get("Lifetime", {}).get("dc_degradation", False)
+            deg_in_config = (
+                self.degradation_rate_fraction
+                if self.degradation_rate_fraction is not None
+                else False
+            )
+
+            # Check if the user is trying to use system lifetime output
+            if self.pysam_options.get("Lifetime", {}).get("system_use_lifetime_output", 0):
+                if deg_in_pysamopt and deg_in_config:
+                    msg = (
+                        "Please only specify the PV degradation rate in either "
+                        " ``pysam_options['Lifetime']`` or ``degradation_rate_fraction``, not both."
+                    )
+                    raise ValueError(msg)
+                if deg_in_pysamopt and self.use_cumulative_degradation:
+                    msg = (
+                        "Cannot have ``use_cumulative_degradation`` as True when degradation "
+                        "is specified in ``pysam_options['Lifetime']``. To use this feature, "
+                        "please set ``degradation_rate_fraction`` to a single value."
+                    )
+                    raise ValueError(msg)
+                if deg_in_config:
+                    if not isinstance(deg_in_config, float) and self.use_cumulative_degradation:
+                        msg = (
+                            "Cannot have ``use_cumulative_degradation`` as True when "
+                            "``degradation_rate_fraction`` is not a float. To use this feature, "
+                            "please set ``degradation_rate_fraction`` to a single value."
+                        )
+                        raise ValueError(msg)
+
+            else:
+                # If specified degradation and did not set lifetime to 1
+                if deg_in_config or deg_in_pysamopt:
+                    msg = (
+                        "Degradation provided but will not be used. For degradation to be applied, "
+                        "``pysam_options['Lifetime']['system_use_lifetime_output']`` must be 1."
+                    )
+                    warnings.warn(msg, UserWarning)
+
         return
 
     def create_input_dict(self):
@@ -294,11 +341,24 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
         solar_resource = self.format_resource_data(solar_resource_data)
         self.system_model.value("solar_resource_data", solar_resource)
 
+        # check if running with lifetime output
+        if bool(self.system_model.Lifetime.system_use_lifetime_output):
+            if self.design_config.use_cumulative_degradation:
+                dc_deg_percent = list(
+                    np.cumsum(
+                        np.full(self.plant_life, self.design_config.degradation_rate_fraction * 100)
+                    )
+                )
+                self.system_model.Lifetime.value("dc_degradation", dc_deg_percent)
+
         # run the model
         self.system_model.execute(0)
 
+        # check if used lifetime outputs
+        self.system_model.execute(0)
+
         # assign outputs
-        outputs["electricity_out"] = self.system_model.Outputs.gen  # kW-dc
+        outputs["electricity_out"] = self.system_model.Outputs.gen[: self.n_timesteps]  # kW-dc
         pv_capacity_kWdc = self.system_model.value("system_capacity")
         dc_ac_ratio = self.system_model.value("dc_ac_ratio")
         outputs["system_capacity_AC"] = pv_capacity_kWdc / dc_ac_ratio
@@ -308,6 +368,11 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
         max_production = (
             outputs["rated_electricity_production"] * self.n_timesteps * (self.dt / 3600)
         )
-
-        outputs["capacity_factor"] = outputs["total_electricity_produced"] / max_production
-        outputs["annual_electricity_produced"] = self.system_model.value("ac_annual")
+        if bool(self.system_model.Lifetime.system_use_lifetime_output):
+            outputs["annual_electricity_produced"] = np.reshape(
+                self.system_model.Outputs.gen, (self.plant_life, self.n_timesteps)
+            ).sum(axis=1) * (self.dt / 3600)
+            outputs["capacity_factor"] = outputs["annual_electricity_produced"] / max_production
+        else:
+            outputs["capacity_factor"] = outputs["total_electricity_produced"] / max_production
+            outputs["annual_electricity_produced"] = self.system_model.value("ac_annual")
