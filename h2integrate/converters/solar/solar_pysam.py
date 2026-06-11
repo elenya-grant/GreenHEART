@@ -342,7 +342,11 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
         self.system_model.value("solar_resource_data", solar_resource)
 
         # check if running with lifetime output
-        if bool(self.system_model.Lifetime.system_use_lifetime_output):
+        if bool(
+            self.design_config.pysam_options.get("Lifetime", {}).get(
+                "system_use_lifetime_output", False
+            )
+        ):
             if self.design_config.use_cumulative_degradation:
                 dc_deg_percent = list(
                     np.cumsum(
@@ -352,9 +356,6 @@ class PYSAMSolarPlantPerformanceModel(SolarPerformanceBaseClass):
                 self.system_model.Lifetime.value("dc_degradation", dc_deg_percent)
 
         # run the model
-        self.system_model.execute(0)
-
-        # check if used lifetime outputs
         self.system_model.execute(0)
 
         # assign outputs
