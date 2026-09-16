@@ -6,6 +6,7 @@ import numpy as np
 import networkx as nx
 import openmdao.api as om
 
+from h2integrate.feedstocks import FeedstockCostModel, FeedstockPerformanceModel
 from h2integrate.core.utilities import create_xdsm_from_config
 from h2integrate.core.dict_utils import check_inputs
 from h2integrate.core.file_utils import get_path, find_file, load_yaml
@@ -511,6 +512,8 @@ class H2IntegrateModel:
                   ``"dispatchable"``, ``"storage"``, ``"feedstock"``). Determines how
                   the SLC interacts with each tech.
         """
+        from h2integrate.demand.demand_base import DemandComponentBase
+
         slc_topology = {}
         technologies = self.technology_config.get("technologies", {})
 
@@ -529,11 +532,11 @@ class H2IntegrateModel:
             )
             raise ValueError(msg)
         model_name = technologies[demand_tech].get("performance_model", {}).get("model", "")
-        if "DemandComponent" not in model_name:
+        if not issubclass(self.supported_models(model_name), DemandComponentBase):
             msg = (
                 f"Demand component ``{model_name}`` is not a supported model for the system level "
-                "control demand technology. Supported demand component performance models include "
-                "``DemandComponent`` in the class name."
+                "control demand technology. Supported demand component performance models must "
+                "inherit ``DemandComponentBase``"
             )
             raise ValueError(msg)
 
@@ -925,7 +928,8 @@ class H2IntegrateModel:
                             f"the top-level name of the tech group ({tech_name})"
                         )
 
-            if perf_model == "FeedstockPerformanceModel":
+            # if perf_model == "FeedstockPerformanceModel":
+            if issubclass(self.supported_models.get(perf_model), FeedstockPerformanceModel):
                 comp = self.supported_models[perf_model](
                     driver_config=self.driver_config,
                     plant_config=self.plant_config,
@@ -1041,7 +1045,8 @@ class H2IntegrateModel:
         for tech_name, individual_tech_config in self.technology_config["technologies"].items():
             cost_model = individual_tech_config.get("cost_model", {}).get("model", "")
 
-            if "FeedstockCostModel" in cost_model:
+            if issubclass(self.supported_models.get(cost_model), FeedstockCostModel):
+                # if "FeedstockCostModel" in cost_model:
                 comp = self.supported_models[cost_model](
                     driver_config=self.driver_config,
                     plant_config=self.plant_config,
@@ -1771,7 +1776,8 @@ class H2IntegrateModel:
 
                 # If the source is a feedstock, make sure to connect the amount of
                 # feedstock consumed from the technology back to the feedstock cost model
-                if "FeedstockCostModel" in cost_model_name:
+                # if "FeedstockCostModel" in cost_model_name:
+                if issubclass(self.supported_models.get(cost_model_name), FeedstockCostModel):
                     self.plant.connect(
                         f"{dest_tech}.{transport_item}_consumed",
                         f"{source_tech}.{transport_item}_consumed",
@@ -1782,7 +1788,10 @@ class H2IntegrateModel:
                         f"{source_tech}.{transport_item}_out",
                     )
 
-                if perf_model_name == "FeedstockPerformanceModel":
+                if issubclass(
+                    self.supported_models.get(perf_model_name), FeedstockPerformanceModel
+                ):
+                    # if perf_model_name == "FeedstockPerformanceModel":
                     source_tech = f"{source_tech}_source"
 
                 # Create the transport object
@@ -2691,11 +2700,13 @@ class H2IntegrateModel:
 
                 model_name = tech_info[model_type]["model"]
 
-                if model_name == "FeedstockPerformanceModel":
+                # if model_name == "FeedstockPerformanceModel":
+                if issubclass(self.supported_models.get(model_name), FeedstockPerformanceModel):
                     group = getattr(self.prob.model.plant, f"{tech_name}_source")
                 else:
                     group = getattr(self.prob.model.plant, tech_name)
-                    if "FeedstockCostModel" not in model_name:
+                    if not issubclass(self.supported_models.get(model_name), FeedstockCostModel):
+                        # if "FeedstockCostModel" not in model_name:
                         group = getattr(group, model_name, None)
                         if group is None:
                             continue
