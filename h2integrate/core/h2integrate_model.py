@@ -1290,6 +1290,8 @@ class H2IntegrateModel:
             }
             self.plant_config["finance_parameters"]["finance_groups"].update(default_model_dict)
 
+        # system level finance group, at the same-level as plant
+        self.slf = self.model.add_subsystem("finance", om.Group(), promotes=["*"])
         if subgroups is None:
             # --- Default behavior ---
             commodity = self.plant_config["finance_parameters"]["finance_groups"].get("commodity")
@@ -1529,7 +1531,7 @@ class H2IntegrateModel:
                 finance_subgroup.add_subsystem(finance_subsystem_name, fin_comp, promotes=["*"])
 
             # add the finance group to the subgroup
-            self.plant.add_subsystem(f"finance_subgroup_{subgroup_name}", finance_subgroup)
+            self.slf.add_subsystem(f"finance_subgroup_{subgroup_name}", finance_subgroup)
 
         self.finance_subgroups = finance_subgroups
 
@@ -1586,6 +1588,7 @@ class H2IntegrateModel:
         # loop through each linkage and instantiate an OpenMDAO object (assume it exists) for
         # the connection type (e.g. cable, pipeline, etc)
         for connection in technology_interconnections:
+            model_connection = False  # means to use plant to do the connection
             if len(connection) == 4:
                 source_tech, dest_tech, transport_item, transport_type = connection
 
@@ -1713,6 +1716,10 @@ class H2IntegrateModel:
             elif len(connection) == 3:
                 source_tech, dest_tech, connected_parameter = connection
                 src_indices = None
+                if "finance_subgroup" in source_tech or "finance_subgroup" in dest_tech:
+                    model_connection = True  # use the model to do the connection
+                    # NOTE: the alternative to this logic is to update all connections to use model
+                    # that would also allow for input-to-input connections
 
                 # initialize src_indices to allow connections between different shaped variables
                 if isinstance(connected_parameter, list):
@@ -1733,11 +1740,20 @@ class H2IntegrateModel:
                             splitter_counts,
                         )
                     else:
-                        self.plant.connect(
-                            f"{source_tech}.{source_parameter}",
-                            f"{dest_tech}.{dest_parameter}",
-                            src_indices=src_indices,
-                        )
+                        # NOTE: again, this if/else could be removed
+                        # if we update all connections to use model instead of plant
+                        if model_connection:
+                            self.model.connect(
+                                f"{source_tech}.{source_parameter}",
+                                f"{dest_tech}.{dest_parameter}",
+                                src_indices=src_indices,
+                            )
+                        else:
+                            self.plant.connect(
+                                f"{source_tech}.{source_parameter}",
+                                f"{dest_tech}.{dest_parameter}",
+                                src_indices=src_indices,
+                            )
                 else:
                     # Check if the connected_parameter is a multivariable stream
                     if connected_parameter in multivariable_streams:
@@ -1749,11 +1765,20 @@ class H2IntegrateModel:
                             splitter_counts,
                         )
                     else:
-                        self.plant.connect(
-                            f"{source_tech}.{connected_parameter}",
-                            f"{dest_tech}.{connected_parameter}",
-                            src_indices=src_indices,
-                        )
+                        # NOTE: again, this if/else could be removed
+                        # if we update all connections to use model instead of plant
+                        if model_connection:
+                            self.model.connect(
+                                f"{source_tech}.{connected_parameter}",
+                                f"{dest_tech}.{connected_parameter}",
+                                src_indices=src_indices,
+                            )
+                        else:
+                            self.plant.connect(
+                                f"{source_tech}.{connected_parameter}",
+                                f"{dest_tech}.{connected_parameter}",
+                                src_indices=src_indices,
+                            )
 
             else:
                 err_msg = f"Invalid connection: {connection}"
@@ -1871,19 +1896,19 @@ class H2IntegrateModel:
                 if is_system_finance_model:
                     if group_configs.get("use_commodity_stream_timeseries", False):
                         # TODO: finish this logic
-                        self.plant.connect(
+                        self.model.connect(
                             f"{commodity_stream}.{group_configs.get('commodity_stream_output')}",
                             f"finance_subgroup_{group_id}.{primary_commodity_type}_produced",
                         )
                     else:
                         # Connect the rated commodity production and capacity factor
                         # for system-level finance models
-                        self.plant.connect(
+                        self.model.connect(
                             f"{commodity_stream}.rated_{primary_commodity_type}_production",
                             f"finance_subgroup_{group_id}.rated_{primary_commodity_type}_production",
                         )
 
-                        self.plant.connect(
+                        self.model.connect(
                             f"{commodity_stream}.capacity_factor",
                             f"finance_subgroup_{group_id}.capacity_factor",
                         )
@@ -1896,24 +1921,24 @@ class H2IntegrateModel:
                     if perf_model in no_cost_models and cost_model is None:
                         continue
 
-                    self.plant.connect(
+                    self.model.connect(
                         f"{tech_name}.CapEx",
                         f"finance_subgroup_{group_id}.capex_{tech_name}",
                     )
-                    self.plant.connect(
+                    self.model.connect(
                         f"{tech_name}.OpEx", f"finance_subgroup_{group_id}.opex_{tech_name}"
                     )
-                    self.plant.connect(
+                    self.model.connect(
                         f"{tech_name}.VarOpEx", f"finance_subgroup_{group_id}.varopex_{tech_name}"
                     )
-                    self.plant.connect(
+                    self.model.connect(
                         f"{tech_name}.cost_year",
                         f"finance_subgroup_{group_id}.cost_year_{tech_name}",
                     )
 
                     if is_system_finance_model and perf_model not in no_replacement_schedule_models:
                         # connect replacement schedule to system-level finance models
-                        self.plant.connect(
+                        self.model.connect(
                             f"{tech_name}.replacement_schedule",
                             f"finance_subgroup_{group_id}.replacement_schedule_{tech_name}",
                         )
