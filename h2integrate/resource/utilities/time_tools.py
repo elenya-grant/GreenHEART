@@ -268,3 +268,188 @@ def get_future_valid_resource_years(resource_config, resource_starting_year, dt,
         # Using TMY data, turn resource year into strings again
         resource_years = [f"{resource_year_type}-{int(y)}" for y in resource_years]
     return sorted(resource_years)
+
+TIME_COLUMN_KEYS = ["year", "month", "day", "hour", "minute", "second"]
+
+
+def _is_timeseries_value(value):
+    """Return True if ``value`` is an array-like of numeric timeseries data."""
+    return isinstance(value, np.ndarray | list | tuple) and not isinstance(value, str | bytes)
+
+
+
+def _regenerate_time_columns_at_dt(
+    data, start_timestamp, dt_seconds, n, present_time_keys, exclude_leap_day=False
+):
+    """Regenerate time columns as ``n`` steps of ``dt_seconds`` starting at a timestamp.
+
+    When ``exclude_leap_day`` is True, February 29 is skipped so the regenerated
+    calendar keeps the leap day excluded even at the new timestep (extra steps are
+    generated to make up for the skipped timestamps).
+    """
+    freq = pd.Timedelta(seconds=dt_seconds)
+    if exclude_leap_day:
+        periods = n
+        new_index = pd.date_range(start=start_timestamp, periods=periods, freq=freq)
+        new_index = new_index[~((new_index.month == 2) & (new_index.day == 29))]
+        # Generate additional steps until enough non-leap-day timestamps are available
+        while len(new_index) < n:
+            periods += (n - len(new_index)) + 1
+            new_index = pd.date_range(start=start_timestamp, periods=periods, freq=freq)
+            new_index = new_index[~((new_index.month == 2) & (new_index.day == 29))]
+        new_index = new_index[:n]
+    else:
+        new_index = pd.date_range(start=start_timestamp, periods=n, freq=freq)
+    field_map = {
+        "year": new_index.year,
+        "month": new_index.month,
+        "day": new_index.day,
+        "hour": new_index.hour,
+        "minute": new_index.minute,
+        "second": new_index.second,
+    }
+    for k in present_time_keys:
+        data[k] = np.asarray(field_map[k], dtype=float)
+    return data
+
+
+def resample_resource_data_to_dt(
+    data: dict,
+    target_dt,
+    upsample_method: str = "time",
+    downsample_method: str = "mean",
+):
+    """Resample resource timeseries from its native timestep to ``target_dt``.
+
+    Resampling is driven by the actual time span of the data (its native timestep,
+    inferred from the time columns), not by the number of timesteps. When the
+    simulation timestep is smaller than the native timestep the data is upsampled
+    (finer resolution) using :meth:`pandas.DataFrame.interpolate`; when it is larger
+    the data is downsampled (coarser resolution) using
+    :meth:`pandas.core.resample.Resampler.agg`. Time columns are regenerated at
+    ``target_dt`` and scalar metadata is left unchanged.
+
+    Resampling operates on the samples as an evenly spaced sequence at the native
+    timestep. Resource data may have non-contiguous calendar timestamps (for example
+    when a leap day is removed to keep a clean annual length), so a contiguous
+    synthetic time axis at the native timestep is used for the resampling itself and
+    the calendar time columns are regenerated afterward.
+
+    Args:
+        data (dict): resource data dictionary with timeseries arrays and time columns.
+        target_dt (int | float): desired simulation timestep in seconds.
+        upsample_method (str): interpolation method passed to
+            :meth:`pandas.DataFrame.interpolate` when upsampling. Defaults to ``"time"``
+            (linear interpolation that respects the sample spacing).
+        downsample_method (str): aggregation passed to
+            :meth:`pandas.core.resample.Resampler.agg` when downsampling. Defaults to
+            ``"mean"``.
+
+    Returns:
+        dict: resource data resampled to ``target_dt``.
+    """
+    if not isinstance(data, dict) or not target_dt:
+        return data
+
+    present_time_keys = [k for k in TIME_COLUMN_KEYS if k in data]
+    if not present_time_keys:
+        # Without time columns the native timestep cannot be determined, so the data
+        # cannot be resampled to the requested timestep.
+        msg = (
+            "Cannot resample resource data to the simulation timestep because the data "
+            "has no time columns (year/month/day/hour/minute) to determine its native "
+            "timestep. Provide resource data that includes time information."
+        )
+        raise ValueError(msg)
+
+    assembly = {k: np.asarray(data[k]).astype(int) for k in present_time_keys}
+    calendar_index = pd.DatetimeIndex(pd.to_datetime(assembly))
+    if len(calendar_index) < 2:
+        return data
+
+    # Native timestep is taken from the first two samples so that a calendar gap
+    # (such as a removed leap day) does not distort it.
+    native_dt = (calendar_index[1] - calendar_index[0]).total_seconds()
+    if native_dt <= 0:
+        msg = (
+            "Cannot resample resource data: the native timestep derived from the data's "
+            "time columns is non-positive. Ensure the resource data has valid, strictly "
+            "increasing timestamps."
+        )
+        raise ValueError(msg)
+
+    # Nothing to do if the native timestep already matches the target
+    if abs(native_dt - float(target_dt)) < 1e-6:
+        return data
+
+    # Detect whether the source data has a leap day removed so the regenerated
+    # calendar keeps February 29 excluded at the new timestep.
+    has_feb29 = bool(((calendar_index.month == 2) & (calendar_index.day == 29)).any())
+    spans_leap_year = any(is_leap_year(int(y)) for y in np.unique(calendar_index.year.to_numpy()))
+    exclude_leap_day = spans_leap_year and not has_feb29
+
+    native_len = len(calendar_index)
+    target_n = int(round(native_len * native_dt / float(target_dt)))
+    if target_n < 1:
+        msg = (
+            f"Cannot resample resource data to a timestep of {target_dt} s: it is larger "
+            f"than the total time span of the data ({native_len} samples at {native_dt} s "
+            f"= {native_len * native_dt} s), so resampling would produce no timesteps. Use "
+            "a smaller timestep or provide more resource data."
+        )
+        raise ValueError(msg)
+
+    target_freq = pd.Timedelta(seconds=float(target_dt))
+    # Use a contiguous synthetic axis anchored at the data's first timestamp so that
+    # resampling is based on the evenly spaced sample sequence rather than the
+    # (possibly gapped) calendar timestamps. ``pd.date_range`` is always contiguous,
+    # so this avoids the gaps a removed leap day would otherwise introduce.
+    start = calendar_index[0]
+    native_index = pd.date_range(
+        start=start, periods=native_len, freq=pd.Timedelta(seconds=native_dt)
+    )
+    target_index = pd.date_range(start=start, periods=target_n, freq=target_freq)
+
+    # Only the numeric timeseries columns are resampled; time columns are regenerated
+    data_keys = [
+        k
+        for k in data
+        if k not in present_time_keys
+        and _is_timeseries_value(data[k])
+        and len(data[k]) == native_len
+    ]
+    frame = pd.DataFrame(
+        {k: np.asarray(data[k], dtype=float) for k in data_keys}, index=native_index
+    )
+
+    if native_dt > float(target_dt):
+        # Upsample: interpolate onto the (finer) target grid
+        union_index = frame.index.union(target_index)
+        resampled_frame = (
+            frame.reindex(union_index).interpolate(method=upsample_method).reindex(target_index)
+        )
+    else:
+        # Downsample: aggregate native samples within each (coarser) target interval
+        resampled_frame = (
+            frame.resample(target_freq, origin="start").agg(downsample_method).reindex(target_index)
+        )
+
+    # Fill any residual NaNs at the grid edges introduced by reindexing
+    resampled_frame = resampled_frame.ffill().bfill()
+
+    resampled = dict(data)
+    for k in data_keys:
+        resampled[k] = resampled_frame[k].to_numpy()
+
+    # Regenerate calendar time columns at the target timestep starting from the
+    # original first timestamp, keeping any removed leap day excluded.
+    resampled = _regenerate_time_columns_at_dt(
+        resampled,
+        calendar_index[0],
+        float(target_dt),
+        target_n,
+        present_time_keys,
+        exclude_leap_day,
+    )
+    return resampled
+

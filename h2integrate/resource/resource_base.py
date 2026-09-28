@@ -20,6 +20,7 @@ from h2integrate.resource.utilities.time_tools import (
     check_data_length,
     add_resource_start_end_times,
     get_number_of_resource_years_needed,
+    resample_resource_data_to_dt
 )
 from h2integrate.resource.utilities.download_tools import download_from_api
 
@@ -544,6 +545,7 @@ class ResourceBaseAPIModel(om.ExplicitComponent):
             data = self.load_data(filepath)
             # Clip data to a single resource year
             data = clip_data_to_resource_year(data, resource_year)
+            data = resample_resource_data_to_dt(data, self.dt, self.config.upsample_method, self.config.downsample_method)
             # NOTE: this where we could up/downsample
             return data
 
@@ -559,12 +561,14 @@ class ResourceBaseAPIModel(om.ExplicitComponent):
             data = self.load_data(filepath)
             # Clip data to a single resource year
             data = clip_data_to_resource_year(data, resource_year)
+            data = resample_resource_data_to_dt(data, self.dt, self.config.upsample_method, self.config.downsample_method)
             # NOTE: this where we could up/downsample
             return data
 
         else:
             raise ValueError("Did not successfully download resource data.")
 
+    
     def process_final_resource_data(self, resource_data):
         """Final processing of multi-year resource data. This method does the following:
 
