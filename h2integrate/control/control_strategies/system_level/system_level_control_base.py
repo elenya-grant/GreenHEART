@@ -726,6 +726,9 @@ class SystemLevelControlBase(om.ExplicitComponent):
                 self._converter_upstreams[key] = self.get_upstream_techs_for_commodity(
                     tech_name, in_commodity
                 )
+                # self._converter_upstreams[key] = self.get_successors_for_tech_with_input_cmod(
+                #     tech_name, in_commodity
+                # )
 
         # Register a measured-consumption input for every converter whose input
         # commodity has a controller-managed producer. H2IntegrateModel wires
@@ -865,6 +868,8 @@ class SystemLevelControlBase(om.ExplicitComponent):
                 )
 
         self._set_splitter_setpoints(outputs)
+
+        return converters_by_output, derived_demand, commodity_order
 
     def _set_splitter_setpoints(self, outputs):
         """Set each controller-managed splitter's prescribed priority allocation.
@@ -1423,25 +1428,27 @@ class SystemLevelControlBase(om.ExplicitComponent):
             list[str]: Controller-managed technologies upstream of ``tech_name``
                 that produce ``commodity``.
         """
+
+        upstream_techs_with_commodity = self.get_upstream_techs_for_commodity(tech_name, commodity)
         # Build the set of techs the controller can see
         if include_feedstock_sources:
             input_techs = self.input_techs | set(self.feedstock_comps)
         else:
             input_techs = self.input_techs.copy()
 
-        # All graph ancestors of tech_name (any depth)
-        ancestors = nx.ancestors(self.technology_graph, tech_name)
+        # # All graph ancestors of tech_name (any depth)
+        # ancestors = nx.ancestors(self.technology_graph, tech_name)
 
-        # Keep only ancestors that have an outgoing edge carrying the target commodity.
-        # Edges are (source, dest, commodity) tuples
-        ancestors_with_commodity = {
-            src
-            for src, _, comm in self.technology_graph.edges(data="commodity")
-            if src in ancestors and commodity in (comm or [])
-        }
+        # # Keep only ancestors that have an outgoing edge carrying the target commodity.
+        # # Edges are (source, dest, commodity) tuples
+        # ancestors_with_commodity = {
+        #     src
+        #     for src, _, comm in self.technology_graph.edges(data="commodity")
+        #     if src in ancestors and commodity in (comm or [])
+        # }
 
         # Intersect with controller-managed techs
-        return list(ancestors_with_commodity & input_techs)
+        return list(set(upstream_techs_with_commodity) & input_techs)
 
     def find_converter_techs(self, include_feedstock_sources=True):
         """Identify technologies that transform one commodity into another.
@@ -1519,3 +1526,46 @@ class SystemLevelControlBase(om.ExplicitComponent):
                 last_converter = source_tech
 
         return converter_techs
+
+    def get_successors_for_tech_with_input_cmod(self, tech, input_commodity):
+        """Find technologies upstream of ``tech`` that produce ``input_commodity``
+        for ``tech``.
+
+        Args:
+            tech (str): Technology whose upstream suppliers are sought.
+            commodity (str): Commodity of interest that is an input commodity to ``tech``
+                (e.g. ``"electricity"``).
+
+        Returns:
+            list[str]: Controller-managed technologies upstream of ``tech``
+            that produce ``commodity``.
+        """
+        in_flows = dict(self.technology_graph.in_degree)
+        if in_flows[tech] < 1:
+            # Tech does not have any input commodiites
+            return []
+
+        successor_techs_with_commod = set()
+        upstream_techs = set(self.technology_graph.predecessors(tech))
+        for upstream_tech in upstream_techs:
+            produces_cmod = False
+            if (
+                commod := self.technology_graph.edges[upstream_tech, tech].get("commodity")
+            ) is not None:
+                if isinstance(commod, str) and commod == input_commodity:
+                    # this if-statement is outdated and could be removed
+                    successor_techs_with_commod.add(upstream_tech)
+                    produces_cmod = True
+                if isinstance(commod, list) and input_commodity in commod:
+                    successor_techs_with_commod.add(upstream_tech)
+                    produces_cmod = True
+            if in_flows[upstream_tech] > 1 and produces_cmod:
+                # if only use >1, then it wouldn't catch splitters
+                # use `in_flows[upstream_tech] >= 1` to properly handle splitters
+                new_techs = self.get_successors_for_tech_with_input_cmod(
+                    upstream_tech, input_commodity
+                )
+                if new_techs:
+                    successor_techs_with_commod |= set(new_techs)
+
+        return list(successor_techs_with_commod)
