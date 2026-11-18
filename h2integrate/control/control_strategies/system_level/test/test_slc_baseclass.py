@@ -104,12 +104,16 @@ def test_find_converter_techs_fake_system(subtests):
         ["battery", "elec_combiner_2", "electricity", ""],
         ["elec_combiner", "elec_combiner_2", "electricity", ""],
         ["elec_combiner_2", "electrolyzer", "electricity", ""],
+        # electrolyzer has 2 inputs (water, electricity) and 3 outputs
+        # supplies 3 commodities to hb (hydrogen, oxygen, and heat)
         ["electrolyzer", "h2_storage", "hydrogen", ""],
         ["electrolyzer", "h2_combiner", "hydrogen", ""],
         ["electrolyzer", "haber_bosch", "oxygen", ""],
         ["electrolyzer", "haber_bosch", "heat", ""],
         ["h2_storage", "h2_combiner", "hydrogen", ""],
         ["h2_combiner", "haber_bosch", "hydrogen", ""],
+        # haber-bosch has 5 inputs and 1 output
+        # inputs are hydrogen, oxygen, heat, nitrogen, electricity
         ["grid", "haber_bosch", "electricity", ""],
         ["n2_feedstock", "haber_bosch", "nitrogen", ""],
         ["haber_bosch", "nh3_storage", "ammonia", ""],
@@ -176,8 +180,10 @@ def test_find_converter_techs_fake_system(subtests):
     with subtests.test("9 groups"):
         assert len(slc.hchs_config.grouped_techs) == 9
 
-    with subtests.test("17 conversion recipes"):
-        assert len(slc.hchs_config.conversion_recipes) == 17
+    # with subtests.test("17 conversion recipes"):
+    #     assert len(slc.hchs_config.conversion_recipes) == 17
+    with subtests.test("14 unique conversion recipes"):
+        assert len(slc.hchs_config.conversion_recipes) == 14
 
     conversion_to_group_name = {}
     for input_cmod, tech, output_cmod in list(slc.hchs_config.converters):
@@ -326,6 +332,19 @@ def test_find_converter_techs_fake_system(subtests):
         assert np.allclose(conversion_factor_o2, np.full(8760, 0.875), rtol=1e-6, atol=1e-6)
     with subtests.test("conversion factor nh3->heat->electricity"):
         assert np.allclose(conversion_factor_heat, np.full(8760, 0.4375), rtol=1e-6, atol=1e-6)
+    
+    #we'll have 3 competing demands for electricity group supply electricity to electrolyzer
+    # one demand from heat, one from oxygen, and one for hydrogen
+    # we'll have 3 competing demands for water supply to electrolyzer
+    # have to make sure that the conversion factor max is applied to upstream techs (which this doesn't test)
+    
+    # below 3 recipe names are what required us to use complex key-names
+    # ('salt_water', (10, 'fresh_water-3'), 'fresh_water')
+    # ('salt_water', (13, 'fresh_water-3'), 'fresh_water')
+    # ('salt_water', (16, 'fresh_water-3'), 'fresh_water')
+    # they have different recipes (different paths) but have the same tech
+    # technology-groups are based on commodity-name
+
     # conversion_factors[("electricity", "electrolyzer", "heat")]
     # conversion_factors[("electricity", "electrolyzer", "hydrogen")]
     # conversion_factors[("electricity", "electrolyzer", "oxygen")]

@@ -1147,6 +1147,28 @@ class SystemLevelControlBase(om.ExplicitComponent):
         conversion_recipes = self._make_conversion_factor_recipes(
             converters, simple_graph, grouped_techs
         )
+        recipes = tuple(v for _,v in conversion_recipes.items())
+        duplicate_recipes = [k for k,v in conversion_recipes.items() if recipes.count(v)>1]
+        if not isinstance(list(conversion_recipes.keys())[0][1], tuple) and bool(duplicate_recipes):
+            msg = (
+                "Did not expect to have duplicate recipes with non-complex recipe names"
+            )
+            raise ValueError(msg)
+        
+        recipes_to_drop = set()
+        for in_cmod, tech_grp, out_cmod in duplicate_recipes:
+            # assuming this only happens with complex keynames
+            cnt, tech_grp_name = tech_grp
+
+            other_recipes = [k for k in duplicate_recipes if k!=(in_cmod,tech_grp,out_cmod)]
+            equivalent_recipe = [k for k in other_recipes if k[0]==in_cmod and k[2]==out_cmod and k[1][1] == tech_grp_name]
+            recipe_cnts = [cnt]
+            if bool(equivalent_recipe):
+                recipe_cnts += [k[1][0] for k in equivalent_recipe]
+                recipes_to_drop |= set([(in_cmod, (r, tech_grp_name), out_cmod) for r in sorted(recipe_cnts)[1:]])
+        for dropped_recipe in list(recipes_to_drop):
+            conversion_recipes.pop(dropped_recipe)
+
 
         self.hchs_config = HCHSConfig(
             converter_upstreams,
@@ -1157,6 +1179,30 @@ class SystemLevelControlBase(om.ExplicitComponent):
             conversion_recipes,
             non_converter_keys,
         )
+        
+        # NOTE: below code is temporary, just playing around
+        # see if any tech groups will have competing demands
+        # this happens for techs upstream of a converter that produces multiple outputs
+        # could use out_degree but that also includes connecting to combiners, 
+        # so converters is more reliable
+        converters_to_cmod_produced = sorted(set([(k[1], k[2]) for k in converters]))
+        converters_per_output_cmod = [k[0] for k in converters_to_cmod_produced]
+        converters_to_n_output_cmods = {k:converters_per_output_cmod.count(k) for k in converters_per_output_cmod}
+
+        # converters_to_cmod_in = sorted(set([(k[1], k[0]) for k in converters]))
+        # converters_per_input_cmod = [k[0] for k in converters_to_cmod_in]
+        # converters_to_n_input_cmods = {k:converters_per_input_cmod.count(k) for k in converters_per_input_cmod}
+
+        competing_tech_group_demand = set()
+        for converter, n_output_cmod in converters_to_n_output_cmods.items():
+            if n_output_cmod > 1:
+                converter_commod_groups = [k for k,v in grouped_techs.items() if converter in v]
+                competed_demand_grps = [list(simple_graph.predecessors(g)) for g in converter_commod_groups]
+                competing_tech_group_demand |= set(sum(competed_demand_grps, []))
+                # list(self.hchs_config.simple_graph.predecessors("hydrogen-5"))
+                # if converters_to_n_input_cmods[converter] > 1:
+                #     competing_demand_
+
 
     def get_upstream_techs_for_commodity(
         self, tech_name: str, commodity: str, include_feedstock_sources=True
@@ -1545,17 +1591,17 @@ class SystemLevelControlBase(om.ExplicitComponent):
         if isinstance(tech_group, tuple):
             _, tech_group = tech_group
 
-        techs_to_demand = [
+        tech_group_to_demand = [
             s
             for s in list(self.hchs_config.simple_graph.predecessors(tech_group))
             if self.hchs_config.simple_graph.edges[s, tech_group].get("commodity", "") == input_cmod
         ]
-        if len(techs_to_demand) != 1:
+        if len(tech_group_to_demand) != 1:
             raise ValueError("Unexpected situation!")
-        if techs_to_demand[0] in self.hchs_config.grouped_techs:
-            techs_in_group = list(self.hchs_config.grouped_techs[techs_to_demand[0]])
+        if tech_group_to_demand[0] in self.hchs_config.grouped_techs:
+            techs_in_group = list(self.hchs_config.grouped_techs[tech_group_to_demand[0]])
         else:
-            techs_in_group = techs_to_demand[0]
+            techs_in_group = tech_group_to_demand[0]
         return techs_in_group
 
     def get_conversion_from_recipe(self, conversion_factors, recipe):
@@ -1623,7 +1669,7 @@ class SystemLevelControlBase(om.ExplicitComponent):
                 techs_from_other_recipe = self.get_techs_to_demand_from_recipe(other_recipe)
                 different_techs = set(techs_to_demand) ^ set(techs_from_other_recipe)
                 if not bool(different_techs):
-                    # other_recipe uses the same techs
+                    # other_recipe uses all the same techs
 
                     dispatched_tech_keyname = tuple(sorted(techs_to_demand)) + tuple(
                         other_recipe[1]
