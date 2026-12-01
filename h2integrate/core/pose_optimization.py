@@ -412,14 +412,13 @@ class PoseOptimization:
                         opt_prob.model.add_constraint(f"{technology}.{key}", **value)
 
     def set_recorders(self, opt_prob):
-        """sets up a recorder for the openmdao problem as desired in the input yaml
+        """Sets up a recorder for the openmdao problem as desired in the input yaml
 
         Args:
-            opt_prob (openmdao problem instance): openmdao problem instance
-                for current optimization problem
+            opt_prob (om.prob): openmdao problem instance for current simulation
 
         Returns:
-            recorder_path (Path or None): Path to the recorder file if recorder is enabled,
+            recorder_path (Path | None): Path to the recorder file if recorder is enabled,
                 None otherwise
         """
         folder_output = self.config["general"]["folder_output"]
@@ -428,85 +427,85 @@ class PoseOptimization:
         # filename supplied in the optimization yaml
         recorder_options = ["record_inputs", "record_outputs", "record_residuals"]
 
-        if self.config["recorder"].get("flag", False):
-            # Check that the output folder exists and create it if needed
-            if not Path(folder_output).exists():
-                Path.mkdir(Path(folder_output), parents=True, exist_ok=True)
+        if not self.config["recorder"].get("flag", False):
+            # recording is not enabled, return None
+            # NOTE: should we ensure the output folder exists even if a recorder isn't used?
+            return None
 
-            overwrite_recorder = self.config["recorder"].get("overwrite_recorder", False)
-            recorder_path = Path(folder_output) / self.config["recorder"]["file"]
+        # recording is enabled
 
-            if not overwrite_recorder:
-                # make a unique filename with the same base as self.config["recorder"]["file"]
-                # separate out the filename without the extension
-                file_base = self.config["recorder"]["file"].split(".sql")[0]
+        # Check that the output folder exists and create it if needed
+        if not Path(folder_output).exists():
+            Path.mkdir(Path(folder_output), parents=True, exist_ok=True)
 
-                recorder_fname = make_unique_case_name(
-                    Path(folder_output), f"{file_base}.sql", ".sql"
-                )
-                recorder_path = Path(folder_output) / recorder_fname
+        overwrite_recorder = self.config["recorder"].get("overwrite_recorder", False)
+        recorder_path = Path(folder_output) / self.config["recorder"]["file"]
 
-            recorder_attachment = (
-                self.config["recorder"].get("recorder_attachment", "driver").lower()
+        if not overwrite_recorder:
+            # make a unique filename with the same base as self.config["recorder"]["file"]
+            # separate out the filename without the extension
+            file_base = self.config["recorder"]["file"].split(".sql")[0]
+
+            recorder_fname = make_unique_case_name(Path(folder_output), f"{file_base}.sql", ".sql")
+            recorder_path = Path(folder_output) / recorder_fname
+
+        recorder_attachment = self.config["recorder"].get("recorder_attachment", "driver").lower()
+        allowed_attachments = ["driver", "model", "problem"]
+        if recorder_attachment not in allowed_attachments:
+            msg = (
+                f"Invalid recorder attachment '{recorder_attachment}'. "
+                f"Currently supported options are {allowed_attachments}. "
+                "We recommend using 'driver' if running an optimization "
+                "or parameter sweep in parallel."
             )
-            allowed_attachments = ["driver", "model"]
-            if recorder_attachment not in allowed_attachments:
-                msg = (
-                    f"Invalid recorder attachment '{recorder_attachment}'. "
-                    f"Currently supported options are {allowed_attachments}. "
-                    "We recommend using 'driver' if running an optimization "
-                    "or parameter sweep in parallel."
-                )
-                raise ValueError(msg)
+            raise ValueError(msg)
 
-            # Create recorder
-            recorder = om.SqliteRecorder(recorder_path)
+        # Create recorder
+        recorder = om.SqliteRecorder(recorder_path)
 
-            if recorder_attachment == "model":
-                # add the recorder to the model
+        match recorder_attachment:
+            case "model":
+                recorder_source = opt_prob.model
                 recorder_options += ["options_excludes"]
-
-                opt_prob.model.add_recorder(recorder)
-
-                for recorder_opt in recorder_options:
-                    if recorder_opt in self.config["recorder"]:
-                        opt_prob.model.recording_options[recorder_opt] = self.config[
-                            "recorder"
-                        ].get(recorder_opt)
-
-                opt_prob.model.recording_options["includes"] = self.config["recorder"].get(
-                    "includes", ["*"]
-                )
-                opt_prob.model.recording_options["excludes"] = self.config["recorder"].get(
-                    "excludes", ["*resource_data"]
-                )
-                return recorder_path
-
-            if recorder_attachment == "driver":
+            case "driver":
+                recorder_source = opt_prob.driver
                 recorder_options += [
                     "record_constraints",
-                    "record_derivative",
+                    "record_derivatives",
                     "record_desvars",
                     "record_objectives",
                 ]
-                # add the recorder to the driver
-                opt_prob.driver.add_recorder(recorder)
+            case "problem":
+                recorder_source = opt_prob
+                recorder_options += [
+                    "record_constraints",
+                    "record_derivatives",
+                    "record_desvars",
+                    "record_objectives",
+                    "record_abs_error",
+                    "record_rel_error",
+                ]
+            case _:
+                # this shouldn't happen given the above ValueError
+                return None
 
-                for recorder_opt in recorder_options:
-                    if recorder_opt in self.config["recorder"]:
-                        opt_prob.driver.recording_options[recorder_opt] = self.config[
-                            "recorder"
-                        ].get(recorder_opt)
+        # add the recorder to the recorder source
+        recorder_source.add_recorder(recorder)
 
-                opt_prob.driver.recording_options["includes"] = self.config["recorder"].get(
-                    "includes", ["*"]
+        # set recorder options
+        for recorder_opt in recorder_options:
+            if recorder_opt in self.config["recorder"]:
+                recorder_source.recording_options[recorder_opt] = self.config["recorder"].get(
+                    recorder_opt
                 )
-                opt_prob.driver.recording_options["excludes"] = self.config["recorder"].get(
-                    "excludes", ["*resource_data"]
-                )
-            return recorder_path
 
-        return None
+            recorder_source.recording_options["includes"] = self.config["recorder"].get(
+                "includes", ["*"]
+            )
+            recorder_source.recording_options["excludes"] = self.config["recorder"].get(
+                "excludes", ["*resource_data"]
+            )
+        return recorder_path
 
     def set_restart(self, opt_prob):
         """
