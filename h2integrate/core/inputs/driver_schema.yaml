@@ -388,9 +388,9 @@ properties:
       recorder_attachment:
         type: string
         description: >-
-          whether to attach the recorder to the driver or model. Defaults to
-          driver, which is recommended when running in parallel.
-        enum: [driver, model]
+          whether to attach the recorder to the driver, model, or problem.
+          Defaults to driver, which is recommended when running in parallel.
+        enum: [driver, model, problem]
       includes:
         type: array
         description: >-
@@ -425,20 +425,30 @@ properties:
         type: boolean
         description: >-
           whether to record design variables. Only used when
-          recorder_attachment is driver.
+          recorder_attachment is driver or problem.
       record_objectives:
         type: boolean
         description: >-
           whether to record objectives. Only used when recorder_attachment is
-          driver.
+          driver or problem.
       record_constraints:
         type: boolean
         description: >-
           whether to record constraints. Only used when recorder_attachment is
-          driver.
-      record_derivative:
+          driver or problem.
+      record_derivatives:
         type: boolean
         description: >-
           whether to record derivatives. Only used when recorder_attachment is
-          driver.
+          driver or problem.
+      record_abs_error:
+        type: boolean
+        description: >-
+          whether to record absolute error of nonlinear solver. Only used when
+          recorder_attachment is problem.
+      record_rel_error:
+        type: boolean
+        description: >-
+          whether to record relative error of nonlinear solver. Only used when
+          recorder_attachment is problem.
 required: [name, description, general]
