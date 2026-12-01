@@ -91,8 +91,7 @@ objective:
 
 Set `recorder.flag` to enable an SQL recorder. The `file` name is written inside
 `general.folder_output`; `overwrite_recorder` controls whether an existing file is replaced or a
-unique suffix is used. `recorder_attachment` may be `driver` or `model` (the driver is recommended
-for parallel runs).
+unique suffix is used. `recorder_attachment` may be `driver`, `model`, or `problem` (the driver is recommended for parallel runs).
 
 ```yaml
 recorder:

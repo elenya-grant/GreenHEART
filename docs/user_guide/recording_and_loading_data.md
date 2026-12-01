@@ -33,13 +33,13 @@ recorder:
   flag: True #set to True to record data
   file: "cases.sql" #this is the name of the file to record data to.
   overwrite_recorder: False #create a unique recorder for each simulation
-  recorder_attachment: "model" # "driver" or "model"
+  recorder_attachment: "model" # "driver", "model" or "problem"
   includes: ["*"] # include everything
   excludes: ["*resource_data"] # don't include resource data
 ```
 
 - **overwrite_recorder**: If False or not specified, H2I will make a new filename for the recorder that doesn't yet exist in the `outputs` folder. If `cases.sql` exists, it will make a new file named `cases0.sql`. If `cases.sql` and `cases0.sql` exist, it will make a new file named `cases1.sql`, etc. If set to True, it will overwrite an existing `cases.sql` file from previous runs.
-- **recorder_attachment**: Must be `model` or `driver`, defaults to `model`. We recommend attaching the recorder to the driver if running an optimization or design of experiments in parallel as model-level recording cannot be performed in parallel due to limitations in OpenMDAO.
+- **recorder_attachment**: Must be `model`, `driver` or `problem`, defaults to `driver`. We recommend attaching the recorder to the driver if running an optimization or design of experiments in parallel as model-level recording cannot be performed in parallel due to limitations in OpenMDAO.
 
 (attaching-a-recorder-to-the-driver)=
 ### Attaching a recorder to the driver
@@ -58,7 +58,7 @@ recorder:
   flag: True #set to True to record data
   file: "cases.sql" #this is the name of the file to record data to.
   overwrite_recorder: False #create a unique recorder for each simulation
-  recorder_attachment: "driver" #"driver" or "model
+  recorder_attachment: "driver" #"driver", "model", or "problem"
 
   # H2I Default recorder options
   includes: ["*"] # include everything
@@ -75,7 +75,7 @@ recorder:
 
 (attaching-a-recorder-to-the-model)=
 ### Attaching a recorder to the model
-Further documentation on model recording can be found [here](https://openmdao.org/newdocs/versions/latest/features/recording/system_recording.html). By default, the recorder will be attached to the model unless `recorder_attachment` is set to "driver".
+Further documentation on model recording can be found [here](https://openmdao.org/newdocs/versions/latest/features/recording/system_recording.html). By default, the recorder will be attached to the driver unless `recorder_attachment` is specified otherwise.
 
 ```yaml
 name: "driver_config"
@@ -88,7 +88,7 @@ recorder:
   flag: True #set to True to record data
   file: "cases.sql" #this is the name of the file to record data to.
   overwrite_recorder: False #create a unique recorder for each simulation
-  recorder_attachment: "model" #"driver" or "model
+  recorder_attachment: "model" #"driver", "model", or "problem"
 
   # H2I Default recorder options
   includes: ["*"] # include everything
@@ -99,6 +99,37 @@ recorder:
   record_outputs: True #record outputs
   record_residuals: True #record residuals
 ```
+
+
+(attaching-a-recorder-to-the-problem)=
+### Attaching a recorder to the problem
+Further documentation on problem recording can be found [here](https://openmdao.org/newdocs/versions/latest/features/recording/problem_recording.html). By default, the recorder will be attached to the driver unless `recorder_attachment` is specified otherwise.
+
+```yaml
+name: "driver_config"
+description: "example driver config to show recording options"
+
+general:
+  folder_output: outputs #folder to save recorded data to
+
+recorder:
+  flag: True #set to True to record data
+  file: "cases.sql" #this is the name of the file to record data to.
+  overwrite_recorder: False #create a unique recorder for each simulation
+  recorder_attachment: "problem" #"driver", "model", or "problem"
+
+  # H2I Default recorder options
+  includes: ["*"] # include everything
+  excludes: ["*resource_data"] # don't include resource data
+
+  # OpenMDAO default for recording options
+  record_inputs: True #record inputs
+  record_outputs: True #record outputs
+  record_residuals: True #record residuals
+  record_abs_error: True #record absolute error of nonlinear solver
+  record_rel_error: True #record relative error of nonlinear solver
+```
+
 
 (loading-recorder-files)=
 ## Loading Recorder Files
