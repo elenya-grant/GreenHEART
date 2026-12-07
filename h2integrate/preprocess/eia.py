@@ -354,23 +354,34 @@ def get_eia_ng_data(
         pd.DataFrame: A monthly dataframe containing the date, state, price_category, and price
             (MMBTU).
     """
-    if filename is not None:
-        if feedstock_dir is None:
-            feedstock_dir = check_feedstock_dir(data_dir=feedstock_dir, data_subdir="natural_gas")
-        else:
-            feedstock_dir = check_feedstock_dir(data_dir=feedstock_dir)
-    file_path = filename if filename is None else _validate_file_name(feedstock_dir / filename)
+    provided_dir = False if feedstock_dir is None else True
+    provided_filename = False if filename is None else True
+    file_path = filename
+    if provided_filename:
+        # 1. get a valid feedstock_dir
+        feedstock_dir = check_feedstock_dir(data_dir=feedstock_dir)
+        file_path = feedstock_dir / filename
+        if not file_path.is_file():
+            if provided_dir and feedstock_dir.parts[-1] == "natural_gas":
+                feedstock_dir = check_feedstock_dir(data_dir=feedstock_dir)
+            else:
+                feedstock_dir = check_feedstock_dir(
+                    data_dir=feedstock_dir, data_subdir="natural_gas"
+                )
+        file_path = _validate_file_name(feedstock_dir / filename)
+
+    # file_path = filename if filename is None else _validate_file_name(feedstock_dir / filename)
     state = _validate_state(state)
     price_category = _validate_price_category(price_category)
     resource_year = _validate_resource_year(resource_year)
 
     start, end = resource_year
-    keep_cols = ["price"]
-    if len(state) > 1:
-        keep_cols = ["state", *keep_cols]
-    if len(price_category) > 1:
-        keep_cols = ["category", *keep_cols]
-    if file_path is not None:
+    keep_cols = ["price", "state", "category"]
+    # if len(state) > 1:
+    #     keep_cols = ["state", *keep_cols]
+    # if len(price_category) > 1:
+    #     keep_cols = ["category", *keep_cols]
+    if provided_filename:
         if file_path.exists():
             df = pd.read_csv(file_path, parse_dates=["period"]).set_index("period")
             df = df.loc[
@@ -422,6 +433,6 @@ def get_eia_ng_data(
     df.price *= MCF_to_MMBTU
 
     if file_path is not None:
-        df.to_csv(file_path, index_label="period")
+        df.to_csv(file_path)  # , index_label="period")
 
     return df

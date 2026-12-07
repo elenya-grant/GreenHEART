@@ -147,7 +147,6 @@ class EIANaturalGasFeedstockCostModel(FeedstockCostModel):
         site_config = {}
         sites = self.options["plant_config"].get("sites", {})
         cost_config = merge_shared_inputs(self.options["tech_config"]["model_inputs"], "cost")
-
         if cost_config.get("state") is None:
             if (site_name := cost_config.get("site_name")) is not None and sites:
                 site_config = sites.get(site_name, {})
@@ -157,6 +156,14 @@ class EIANaturalGasFeedstockCostModel(FeedstockCostModel):
         self.config = EIANaturalGasFeedstockConfig.from_dict(
             cost_config | site_config, additional_cls_name=self.__class__.__name__, strict=False
         )
+
+        self.resource_site = []
+        if (self.config.latitude is not None) and (self.config.state != "US"):
+            self.resource_state = self.config.state
+            self.resource_site = [self.config.latitude, self.config.longitude]
+            self.add_input("latitude", self.config.latitude, units="deg")
+            self.add_input("longitude", self.config.longitude, units="deg")
+
         price = eia.get_eia_ng_data(
             api_key_file=self.config.api_key_file,
             resource_year=self.config.resource_year,
@@ -167,10 +174,68 @@ class EIANaturalGasFeedstockCostModel(FeedstockCostModel):
             feedstock_dir=self.config.feedstock_dir,
         )
         price = eia.convert_to_hourly(price)
-        self.config.price = price.price.to_numpy()
+        self.price_data = price.price.to_numpy()
         super().setup()
 
+    def get_data(self, state, resource_year, first_call=True):
+        state_changed = state != self.resource_state
+        provided_filename = False if self.config.filename is None else True
+
+        if not state_changed and not first_call:
+            if self.price_data is not None:
+                return self.price_data
+        # see if the user-provided file has the data for the state
+        # user may provide filename to data containing all states
+
+        # 2a) Create a filename if resource_filename was input
+        if provided_filename and not state_changed:
+            pass
+        else:
+            self.create_filename(state, resource_year)
+
+    def create_filename(self, state, resource_year):
+        start, end = eia._validate_resource_year(resource_year)
+        yr_txt = start if start == end else f"{start}-{end}"
+        time_desc = "monthly" if self.config.monthly else "annual"
+        fname_start = f"{state}_{self.config.price_category}_eia_{self.config.commodity}"
+        fname = f"{fname_start}_cost_{time_desc}_{yr_txt}.csv"
+        return fname
+
+    def download_data(self, state, resource_year, fpath):
+        # NOTE: could as resource_year_order as a config option
+
+        price = eia.get_eia_ng_data(
+            api_key_file=self.config.api_key_file,
+            resource_year=resource_year,
+            price_category=self.config.price_category,
+            state=state,
+            monthly=self.config.monthly,
+            filename=fpath.name,
+            feedstock_dir=fpath.parent,
+        )
+        price = eia.convert_to_hourly(price)
+        self.config.price = price.price.to_numpy()
+
     def compute(self, inputs, outputs, discrete_inputs, discrete_outputs):
+        state_changed = False
+        if bool(self.resource_site):
+            site_changed = not np.allclose(
+                [inputs["latitude"][0], inputs["longitude"][0]],
+                self.resource_site,
+                atol=1e-2,
+                rtol=0,
+            )
+            if site_changed:
+                # returns two letter state abbreviation
+                state = geospatial.get_state_from_coords(
+                    latitude=inputs["latitude"][0], longitude=inputs["longitude"][0]
+                )
+                if state != self.resource_state:
+                    state_changed = True
+            if state_changed:
+                # TODO: if state is not in US, use "US" values
+                pass
+
         if not np.isclose(inputs["price"], self.config.price, rtol=1e-6).all():
             warn_msg = "The NG price has changed from EIA price. This may be intended."
             warnings.warn(warn_msg, UserWarning)
