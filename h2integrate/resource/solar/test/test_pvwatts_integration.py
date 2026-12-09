@@ -146,7 +146,10 @@ def make_pysam_system_openmeteo(tz):
         "SolarResource": {
             "use_wf_albedo": False,
             "albedo_default": 0.3,
-        }
+        },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,
+        },
     }
     pysam_options["SystemDesign"].update({"tilt": 0.0})
     pv_design_dict = {
