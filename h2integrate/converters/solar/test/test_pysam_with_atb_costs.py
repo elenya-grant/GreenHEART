@@ -23,6 +23,9 @@ def utility_scale_pv_performance_params():
         "SolarResource": {
             "albedo_default": 0.3,
         },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,
+        },
     }
     tech_params = {
         "pv_capacity_kWdc": 100 * 1e3,
@@ -42,7 +45,10 @@ def commercial_pv_performance_params():
         "SystemDesign": {
             "array_type": 1,
             "module_type": 0,
-        }
+        },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,
+        },
     }
     tech_params = {
         "pv_capacity_kWdc": 200,
@@ -66,7 +72,10 @@ def residential_pv_performance_params():
             "losses": 14.0,
             "module_type": 0,
             "azimuth": 180,
-        }
+        },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,
+        },
     }
     tech_params = {
         "pv_capacity_kWdc": 7.9,

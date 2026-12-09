@@ -48,6 +48,7 @@ technologies:
             module_type: 0  # 19% efficiency
             losses: 14.08  # dc losses
           Lifetime:
+            system_use_lifetime_output: 0
             dc_degradation: [0]
       cost_parameters:
         capex_per_kWdc: 1323

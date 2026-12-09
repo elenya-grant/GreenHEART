@@ -64,6 +64,7 @@ technologies:
             use_wf_albedo: false  # don't use albedo from weather file
             albedo_default: 0.3
           Lifetime:
+            system_use_lifetime_output: 0
             dc_degradation: [0]
       cost_parameters:
         capex_per_kWdc: 1492  #$/kWdc

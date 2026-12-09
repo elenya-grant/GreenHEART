@@ -56,6 +56,9 @@ technologies:
             rotlim: 45
           SolarResource:
             albedo_default: 0.2
+          Lifetime:
+            system_use_lifetime_output: 0
+            dc_degradation: [0]
       cost_parameters:
         capex_per_kWac: 1193
         opex_per_kWac_per_year: 18

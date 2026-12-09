@@ -187,6 +187,9 @@ def basic_pysam_options():
             "rotlim": 45.0,
             "gcr": 0.3,
         },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,  # disable
+        },
     }
     return pysam_options
 

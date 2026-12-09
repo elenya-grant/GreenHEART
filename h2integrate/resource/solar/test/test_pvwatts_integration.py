@@ -18,6 +18,9 @@ def pysam_performance_model(timezone=0):
             "rotlim": 45.0,
             "gcr": 0.3,
         },
+        "Lifetime": {
+            "system_use_lifetime_output": 0,
+        },
     }
     pysam_options["SystemDesign"].update({"tilt": 0.0})
     pv_design_dict = {

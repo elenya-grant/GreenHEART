@@ -52,6 +52,7 @@ technologies:
             module_type: 0
             losses: 14.08
           Lifetime:
+            system_use_lifetime_output: 0
             dc_degradation: [0]
       cost_parameters:
         capex_per_kWac: 900

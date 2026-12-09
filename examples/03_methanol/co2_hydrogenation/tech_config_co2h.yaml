@@ -40,6 +40,10 @@ technologies:
         create_model_from: default
         config_name: PVWattsSingleOwner
         tilt_angle_setting: lat-func
+        pysam_options:
+          Lifetime:
+            system_use_lifetime_output: 0
+            dc_degradation: [0]
       cost_parameters:
         capex_per_kWdc: 1323
         opex_per_kWdc_per_year: 18
