@@ -6,9 +6,11 @@ from h2integrate.tools.constants import H_MW, O2_MW, faraday
 from h2integrate.core.model_baseclass import PerformanceModelBaseClass
 from h2integrate.core.supported_models import register
 
+
 M_H2 = H_MW * 2 / 1000  # Molar mass of H2 in kg/mol
 M_O2 = O2_MW / 1000  # Molar mass of O2 in kg/mol
 M_H2O = M_H2 + M_O2 / 2  # Molar mass of H2O in kg/mol
+
 
 @define(kw_only=True)
 class PEMH2FuelCellPerformanceConfig(BaseConfig):
@@ -38,7 +40,7 @@ class PEMH2FuelCellPerformanceConfig(BaseConfig):
     hhv: float = field(validator=validators.ge(0))
     uptime_hours_until_eol: int = field(default=80000.0, validator=validators.ge(0))
     include_degradation_penalty: bool = field(default=False)
-    degradation_penalty: float = field(default=0.0, validator=validators.ge(0))
+    # degradation_penalty: float = field(default=0.0, validator=validators.ge(0))
     eol_eff_percent_loss: float = field(
         default=10.0, validator=validators.and_(validators.ge(0), validators.le(100))
     )
@@ -215,65 +217,86 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         else:
             self.steady_deg_rate = 0.0
 
+    # def calc_eol_degradation_volatge_from_voltage_change(self):
+    #     # percent decrease is BOL - EOL / BOL
+    #     eol_voltage_decrease = self.config.eol_voltage_percent_decrease/100
+    #     V_cell_rated_bol = self.V_curve[-1]
+    #     V_cell_rated_eol = V_cell_rated_bol*(1 - eol_voltage_decrease)
+    #     eol_degradation = V_cell_rated_bol - V_cell_rated_eol
+    #     return eol_degradation
+
     def calc_eol_degradation_voltage(self):
-        eol_efficiency_ratio = self.config.eol_eff_percent_loss/100
+        eol_efficiency_ratio = self.config.eol_eff_percent_loss / 100
         n_h2 = 2
 
         # calculate the degradation voltage that mean's the the system has reached end-of-life
-        J_cell_rated_bol = self.J_curve[-1] # A/cm^2
-        V_cell_rated_bol = self.V_curve[-1] # V/cell
-        I_cell_rated_bol = J_cell_rated_bol*self.cell_active_area # A/cell
+        J_cell_rated_bol = self.J_curve[-1]  # A/cm^2
+        V_cell_rated_bol = self.V_curve[-1]  # V/cell
+        I_cell_rated_bol = J_cell_rated_bol * self.cell_active_area  # A/cell
 
-        P_cell_rated_bol = V_cell_rated_bol*I_cell_rated_bol # W
-        
-        H2_cell_rated_bol_kgh = (I_cell_rated_bol * M_H2 / (n_h2*faraday)) * 3600 # kg/h 
-        BOL_rated_efficiency = P_cell_rated_bol/H2_cell_rated_bol_kgh # kWh/kg
+        P_cell_rated_bol = V_cell_rated_bol * I_cell_rated_bol  # W
 
-        EOL_rated_efficiency = BOL_rated_efficiency*(1 + eol_efficiency_ratio)
+        H2_cell_rated_bol_kgh = (I_cell_rated_bol * M_H2 / (n_h2 * faraday)) * 3600  # kg/h
+        BOL_rated_efficiency = P_cell_rated_bol / H2_cell_rated_bol_kgh  # kWh/kg
+
+        EOL_rated_efficiency = BOL_rated_efficiency * (1 + eol_efficiency_ratio)
         # H2 consumption increases
-        H2_cell_rated_eol_kgh = P_cell_rated_bol/EOL_rated_efficiency
+        H2_cell_rated_eol_kgh = P_cell_rated_bol / EOL_rated_efficiency
         # Current increases (reverse faraday)
-        I_cell_rated_eol = n_h2*faraday*(H2_cell_rated_eol_kgh/(3600 * M_H2))
-        V_cell_rated_eol = P_cell_rated_bol/I_cell_rated_eol # EOL voltage
+        I_cell_rated_eol = n_h2 * faraday * (H2_cell_rated_eol_kgh / (3600 * M_H2))
+        V_cell_rated_eol = P_cell_rated_bol / I_cell_rated_eol  # EOL voltage
         # alt: V_cell_rated_eol = V_J_curve(I_cell_rated_eol/self.cell_active_area)
         eol_degradation = V_cell_rated_eol - V_cell_rated_bol
         return eol_degradation
 
     def calc_steady_degradation_rate(self):
         eol_degradation = self.calc_eol_degradation_voltage()
-        steady_deg_rate = eol_degradation/(self.V_curve[-1]*self.config.uptime_hours_until_eol*3600)
+        steady_deg_rate = eol_degradation / (
+            self.V_curve[-1] * self.config.uptime_hours_until_eol * 3600
+        )
         # steady_deg_rate is in fraction of cell voltage/sec
         return steady_deg_rate
 
-    def esg(self, cell_voltage_nominal, I_from_inputs, I_stack):
-        timesteps_per_hour = 3600/self.dt
-        timesteps_per_year = timesteps_per_hour*8760
-        timesteps_per_life = timesteps_per_year*self.plant_life
-        n_simulations_per_life = timesteps_per_life/self.n_timesteps
+    def estimate_lifetime_performance(self, cell_voltage_nominal, I_from_inputs, I_stack):
+        timesteps_per_hour = 3600 / self.dt
+        timesteps_per_year = timesteps_per_hour * 8760
+        timesteps_per_life = timesteps_per_year * self.plant_life
+        n_simulations_per_life = timesteps_per_life / self.n_timesteps
 
         # lifetime representation of the voltage signal
-        voltage_signal = np.tile(cell_voltage_nominal, int(np.ceil(n_simulations_per_life)))[:int(timesteps_per_life)]
-        current_signal = np.tile(I_stack, int(np.ceil(n_simulations_per_life)))[:int(timesteps_per_life)]
-        current_available = np.tile(I_from_inputs, int(np.ceil(n_simulations_per_life)))[:int(timesteps_per_life)]
-        nominal_power_per_cell = voltage_signal*current_signal
-        nominal_power_from_inputs = voltage_signal*current_available
+        voltage_signal = np.tile(cell_voltage_nominal, int(np.ceil(n_simulations_per_life)))[
+            : int(timesteps_per_life)
+        ]
+        current_signal = np.tile(I_stack, int(np.ceil(n_simulations_per_life)))[
+            : int(timesteps_per_life)
+        ]
+        current_available = np.tile(I_from_inputs, int(np.ceil(n_simulations_per_life)))[
+            : int(timesteps_per_life)
+        ]
+        nominal_power_per_cell = voltage_signal * current_signal
+        # nominal_power_from_inputs = voltage_signal*current_available
 
         # calculate the number of hours the system is operating
         on_off_status = np.where(voltage_signal > 0, 1, 0)
-        frac_life_operating = sum(on_off_status)/len(on_off_status)
+        # frac_life_operating = sum(on_off_status)/len(on_off_status)
 
         # calculate the uptime degradation
-        V_deg_uptime = np.cumsum(voltage_signal*on_off_status*self.steady_deg_rate*self.dt)[:-1]
-        V_deg = np.concat([np.zeros(1), V_deg_uptime]) # no degradation at hour 0
+        V_deg_uptime = np.cumsum(voltage_signal * on_off_status * self.steady_deg_rate * self.dt)[
+            :-1
+        ]
+        V_deg = np.concat([np.zeros(1), V_deg_uptime])  # no degradation at hour 0
 
-        n_replacements = int(V_deg[-1]/self.d_eol)
+        n_replacements = int(V_deg[-1] / self.d_eol)
 
         # timesteps with replacements
-        i_replacement = [int(np.argwhere((V_deg/self.d_eol)>i).flatten()[0]) for i in range(1, n_replacements+1)]
+        i_replacement = [
+            int(np.argwhere((V_deg / self.d_eol) > i).flatten()[0])
+            for i in range(1, n_replacements + 1)
+        ]
         if not bool(i_replacement):
-            return # TODO: return values if no degradation
+            return  # TODO: return values if no degradation
 
-        years_replaced = np.array(i_replacement)/timesteps_per_year
+        years_replaced = np.array(i_replacement) / timesteps_per_year
         # round down because replaced in that year
         years_with_replacements = np.floor(years_replaced)
         # count the number of replacements per year (in case multiple replacements per year)
@@ -282,8 +305,8 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         for y, n_rep in zip(yrs, n_reps):
             replacement_schedule[int(y)] = n_rep
 
-        i_rep_start = [0] + i_replacement
-        i_rep_end = i_replacement + [len(V_deg)]
+        i_rep_start = [0, *i_replacement]
+        i_rep_end = [*i_replacement, len(V_deg)]
 
         # simulate replacements
         V_deg_lifetime = np.zeros(len(V_deg))
@@ -292,11 +315,10 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
 
         # lifetime voltage (voltage decreases)
         # voltage_signal_deg = (voltage_signal*on_off_status) - V_deg_lifetime
-        voltage_signal_deg = (voltage_signal - V_deg_lifetime)*on_off_status
+        voltage_signal_deg = (voltage_signal - V_deg_lifetime) * on_off_status
 
         # current increases
-        I_deg = np.where(voltage_signal_deg>0, nominal_power_per_cell/voltage_signal_deg, 0)
-        I_deg_from_inputs = np.where(voltage_signal_deg>0, nominal_power_from_inputs/voltage_signal_deg, 0)
+        I_deg = np.where(voltage_signal_deg > 0, nominal_power_per_cell / voltage_signal_deg, 0)
 
         # current increase is too much, not enough inputs, reduce power production
         # i_power_loss = np.argwhere(I_deg>current_available).flatten()
@@ -307,22 +329,16 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         # I_deg = I_in / eff_mult
 
         # when possible, increase consumption, otherwise reduce production
-        I_deg_final = np.where(I_deg>current_available, I_deg_from_inputs, I_deg)
-        # V_coefs = np.polyfit(self.J_curve, self.V_curve, 4)
-        # V_J_curve = np.poly1d(V_coefs)
-
+        # I_deg_final = np.where(I_deg>current_available, I_deg_from_inputs, I_deg)
+        I_deg_final = np.where(I_deg > current_available, current_available, I_deg)
         # J_coefs = np.polyfit(self.V_curve, self.J_curve, 4)
         # J_V_curve = np.poly1d(J_coefs)
         # power_production = I_deg_final*voltage_signal_deg
         # rated_cell_power_kW = (self.J_curve[-1]*self.cell_active_area*self.V_curve[-1])
 
-        # h2_consumption = np.zeros(self.plant_life) # kg
-        # o2_consumption = np.zeros(self.plant_life)
-        # energy_production = np.zeros(self.plant_life)
-        # h2o_production = np.zeros(self.plant_life)
-        # capacity_factor = np.zeros(self.plant_life)
-
-        idx_year_end = np.arange(int(timesteps_per_year), int(timesteps_per_life), int(timesteps_per_year))
+        idx_year_end = np.arange(
+            int(timesteps_per_year), int(timesteps_per_life), int(timesteps_per_year)
+        )
         # cell_power_final = I_deg_final*voltage_signal_deg
         # power_per_year = np.split(cell_power_final, idx_year_end)
         # np.array(power_per_year).sum(axis=1)
@@ -330,8 +346,12 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         V_per_year = np.array(np.split(voltage_signal_deg, idx_year_end))
         # P_cell_per_year = np.array(np.split(cell_power_final, idx_year_end))
 
-        return I_per_year, V_per_year, replacement_schedule
-        
+        average_n_timesteps_replaced = np.diff(i_replacement).mean()
+        # TODO: double check conversion from timesteps to hours
+        replacement_period_hrs = average_n_timesteps_replaced / timesteps_per_hour
+
+        return I_per_year, V_per_year, replacement_schedule, replacement_period_hrs
+
     def calc_feedstock_consumption(self, I_stack, n_cells):
         n_h2 = 2  # number of electrons transferred per mole of H2
         n_o2 = 4  # number of electrons transferred per mole of O2
@@ -348,11 +368,9 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
     def calc_water_production(self, I_stack, n_cells):
         n_h2o = 2  # number of electrons transferred per mole of H2O
         rated_h2o_out = ((I_stack * M_H2O * n_cells) / (n_h2o * faraday)) * (
-                    self.dt * self.config.n_stacks
-                )  # kg/time step
+            self.dt * self.config.n_stacks
+        )  # kg/time step
         return rated_h2o_out
-    
-
 
     def compute(self, inputs, outputs):
         """
@@ -372,56 +390,27 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         # Electron transfer constants
         n_h2 = 2  # number of electrons transferred per mole of H2
         n_o2 = 4  # number of electrons transferred per mole of O2
-        n_h2o = 2  # number of electrons transferred per mole of H2O
-
-        self.stack_info = {}
-
-        # Degradation parameters
-        include_degradation_penalty = self.config.include_degradation_penalty
-        degradation_penalty = self.config.degradation_penalty
-        # if include_degradation_penalty and degradation_penalty == 0:
-        #     # Raise an error if degradation penalty is enabled but not positive
-        #     raise ValueError(
-        #         "Degradation penalty must be greater than 0 if include_degradation_penalty is True."
-        #     )
-        # elif degradation_penalty > 0 and not include_degradation_penalty:
-        #     # Raise an error if degradation penalty is set but not included
-        #     raise ValueError("Degradation penalty is set but include_degradation_penalty is False.")
 
         # Sizing the cells
         # P = I*V = (J*A)*V
-        rated_cell_power_kW = (self.J_curve[-1]*self.cell_active_area*self.V_curve[-1])/1e3
+        rated_cell_power_kW = (self.J_curve[-1] * self.cell_active_area * self.V_curve[-1]) / 1e3
         stack_size = inputs["system_capacity"][0] / self.config.n_stacks
-        
+
         n_cells = np.round(stack_size / rated_cell_power_kW)
         # Recalculate the rated power production based on final fuel cell sizing
-        rated_power_production = (
-            rated_cell_power_kW * n_cells * self.config.n_stacks
-        )
+        rated_power_production = rated_cell_power_kW * n_cells * self.config.n_stacks
 
         # Calculate the rated outputs of the system
-        rated_I_stack, bol_curve = self.calc_current(
+        rated_I_stack, _ = self.calc_current(
             rated_power_production * 1e3, self.cell_active_area, n_cells, self.config.n_stacks
         )  # in A per stack
-        
-        rated_h2_consumed = ((rated_I_stack * M_H2 * n_cells) / (n_h2 * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
-        rated_o2_consumed = ((rated_I_stack * M_O2 * n_cells) / (n_o2 * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
-        rated_h2o_out = ((rated_I_stack * M_H2O * n_cells) / (n_h2o * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
-        rated_heat_out = rated_h2_consumed * self.config.hhv - rated_power_production  # in kW
 
-        # Calculate EOL voltage and current drops
-        self.create_bol_curve(
-            rated_h2_consumed, rated_I_stack, rated_power_production, n_cells, self.config.n_stacks
+        # kg/time step
+        rated_h2_consumed, rated_o2_consumed = self.calc_feedstock_consumption(
+            rated_I_stack, n_cells
         )
-        self.eol_voltage_drop, self.eol_current_drop = self.calculate_eol_drops(
-            self.config.eol_eff_percent_loss, n_cells, self.config.n_stacks
-        )
+        rated_h2o_out = self.calc_water_production(rated_I_stack, n_cells)
+        rated_heat_out = rated_h2_consumed * self.config.hhv - rated_power_production  # in kW
 
         ################## Model Calculations ##################
         # 1. Receive power setpoint into fuel cell
@@ -455,75 +444,82 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
 
         # 5. Calculate current density and voltage from I-V curve, all of these are per stack
         J_cell = I_stack / (self.cell_active_area)  # in A/cm^2
-        V_cell = V_J_curve(J_cell)  # in V
 
+        # Calculate voltage and current
         if self.config.include_degradation_penalty:
             # 5a. Apply voltage degradation
+            V_bol = V_J_curve(J_cell)  # in V
+
             I_from_inputs = np.minimum.reduce([I_stack_from_h2, I_stack_from_o2])
-
-            V_bol = np.copy(V_cell)
-            I_deg_final, voltage_signal_deg, replacement_schedule = self.esg(V_bol, I_from_inputs, I_stack)
-
-            voltage_degradation, self.n_operating = self.calculate_degradation(
-                self.steady_deg_rate, V_cell
+            I_for_power, V_cell, replacement_schedule, avg_replacement_time = (
+                self.estimate_lifetime_performance(V_bol, I_from_inputs, I_stack.copy())
             )
-            V_cell -= voltage_degradation
-            V_cell = np.maximum(V_cell, 0.0)  # Ensure voltage does not go below 0
-            # Update current with voltage change with eol adjusted curve
-            I_for_power = self.current_efficiency_adjustment_for_degradation(
-                I_stack, I_stack_from_h2, I_stack_from_o2, V_bol, V_cell
-            )
+            outputs["time_until_replacement"] = avg_replacement_time
+            # transpose so we can use axis=0
+            # V_cell = np.transpose(V_cell)
+            # I_for_power = np.transpose(I_for_power)
+            # h2_consumed, o2_consumed = self.calc_feedstock_consumption(I_deg_final, n_cells)
+            # h2o_generated = self.calc_water_production(I_deg_final, n_cells)
+            # power_generated = I_deg_final*V_cell*self.config.n_stacks*n_cells/1e3 # kW
+
+            # # h2_consumed, o2_consumed, replacement_schedule, h2o_generated, power_generated
+            # energy_generated = power_generated * (self.dt / 3600) # kWh
+            # h2_consumed_kg = h2_consumed * (3600/self.dt) # kg/h
+            # heat_generated = (h2_consumed_kg*self.config.hhv) - energy_generated # kWh
+            # power_out = power_generated.flatten()[:self.n_timesteps]
+            # outputs["annual_electricity_produced"] = energy_generated.sum(axis=1)
+
+            # TODO: add outputs for below
+            # outputs["annual_hydrogen_consumed"] = h2_consumed_kg.sum(axis=1)
+            # outputs["annual_oxygen_consumed"] = (o2_consumed * (3600/self.dt)).sum(axis=1)
+            # outputs["annual_water_produced"] = (h2o_generated* (3600/self.dt)).sum(axis=1)
+            # outputs["annual_heat_produced"] = heat_generated.sum(axis=1)
+
         else:
-            I_for_power = I_stack
+            I_for_power = I_stack.copy().reshape(1, self.n_timesteps)
+            V_cell = V_J_curve(J_cell)  # in V
+            V_cell = V_cell.reshape(1, self.n_timesteps)
+            replacement_schedule = np.zeros(self.plant_life)
 
         # 6. Calculate power output from current and voltage
-        power_out = V_cell * I_for_power * n_cells * self.config.n_stacks / 1e3
-        # power_out = V_cell * I_stack * n_cells * self.config.n_stacks / 1e3
-        # Calculated in Watts, then converted to kW
+        power_out = V_cell * I_for_power * n_cells * self.config.n_stacks / 1e3  # kW
+        energy_out = power_out * (self.dt / 3600)  # kWh
 
         # 7. Calculate hydrogen and oxygen consumed and water produced
-        #       based on electrochemical reactions
-        h2_consumed = ((I_for_power * M_H2 * n_cells) / (n_h2 * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
-        o2_consumed = ((I_for_power * M_O2 * n_cells) / (n_o2 * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
-        h2o_generated = ((I_for_power * M_H2O * n_cells) / (n_h2o * faraday)) * (
-            self.dt * self.config.n_stacks
-        )  # kg/time step
+        #  based on electrochemical reactions (in kg/timestep)
+        h2_consumed, o2_consumed = self.calc_feedstock_consumption(I_for_power, n_cells)
+        h2o_generated = self.calc_water_production(I_stack, n_cells)
 
         # 8. Calculate heat generation from fuel cell
-        heat_generated = h2_consumed * self.config.hhv - power_out  # in kW
-
-        # 9. Calculate stack replacement information based on voltage degradation
-        if self.config.include_degradation_penalty:
-            # If voltage degradation penalty is applied, calculate stack replacement info
-            _time_until_replacement, _stack_life = self.calc_stack_replacement_info(
-                voltage_degradation
-            )
-
-        else:
-            _time_until_replacement = self.config.uptime_hours_until_eol
+        heat_generated = (h2_consumed * (3600 / self.dt) * self.config.hhv) - energy_out  # in kW
 
         # Set Outputs
         # clip the electricity output to the system capacity
         outputs["rated_electricity_production"] = rated_power_production
-
-        outputs["electricity_out"] = np.minimum(power_out, rated_power_production)
+        outputs["electricity_out"] = np.minimum(
+            power_out.flatten()[: self.n_timesteps], rated_power_production
+        )
         outputs["total_electricity_produced"] = np.sum(outputs["electricity_out"]) * (
             self.dt / 3600
         )
-        outputs["annual_electricity_produced"] = outputs["total_electricity_produced"] * (
-            1 / self.fraction_of_year_simulated
-        )
-        outputs["capacity_factor"] = outputs["total_electricity_produced"] / (
-            rated_power_production * self.n_timesteps * (self.dt / 3600)
-        )
-        outputs["hydrogen_consumed"] = h2_consumed
-        outputs["oxygen_consumed"] = o2_consumed
-        outputs["water_out"] = h2o_generated
-        outputs["heat_out"] = heat_generated
+
+        max_power_generation = np.full(power_out.shape, rated_power_production).sum(axis=1)
+        outputs["capacity_factor"] = power_out.sum(axis=1) / max_power_generation
+
+        if self.config.include_degradation_penalty:
+            # included degradation, have 2D outputs of lifetime performance
+            outputs["annual_electricity_produced"] = energy_out.sum(axis=1)
+
+        else:
+            # did not include degradation, did not run lifetime performance
+            outputs["annual_electricity_produced"] = outputs["total_electricity_produced"] * (
+                1 / self.fraction_of_year_simulated
+            )
+
+        outputs["hydrogen_consumed"] = h2_consumed.flatten()[: self.n_timesteps]
+        outputs["oxygen_consumed"] = o2_consumed.flatten()[: self.n_timesteps]
+        outputs["water_out"] = h2o_generated.flatten()[: self.n_timesteps]
+        outputs["heat_out"] = heat_generated.flatten()[: self.n_timesteps]
 
         # Set rated outputs
         outputs["rated_h2_consumed"] = rated_h2_consumed
@@ -535,199 +531,181 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         )
 
         # Set replacement parameters
-        refurb_schedule = np.zeros(self.plant_life)
-        if self.config.include_degradation_penalty:
-            # replacement outputs based on uptime hours until EOL
-            refurb_period = np.round(_time_until_replacement / (24 * 365))
-            outputs["time_until_replacement"] = _time_until_replacement
-        else:
-            refurb_period = np.round(float(_time_until_replacement) / (24 * 365))
-            outputs["time_until_replacement"] = _time_until_replacement
-
-        # NOTE: Round up or down? This affects the refurb schedule significantly
-
-        refurb_schedule[refurb_period : self.plant_life : refurb_period] = 1
-
+        outputs["replacement_schedule"] = replacement_schedule
         # The replacement_schedule is the fraction of the total capacity that is replaced per year
         # The replacement_schedule may be used in the finance model if the replacement_cost_percent
         # is specified in the tech_config under
         # ['model_inputs']['finance_parameters']['capital_items']['replacement_cost_percent']
-        outputs["replacement_schedule"] = refurb_schedule
-        # NOTE: could replace above with line with below:
-        # outputs["replacement_schedule"] = (H2_Results["Performance Schedules"]
-        # ['Refurbishment Schedule [MW replaced/year]'].values
-        # /electrolyzer_actual_capacity_MW
-        # )
 
-    def create_bol_curve(
-        self, rated_h2_consumed, rated_I_stack, rated_power_production, n_cells, n_stacks
-    ):
-        """
-        Create the beginning-of-life (BOL) efficiency curve for the fuel cell stack.
+    # def create_bol_curve(
+    #     self, rated_h2_consumed, rated_I_stack, rated_power_production, n_cells, n_stacks
+    # ):
+    #     """
+    #     Create the beginning-of-life (BOL) efficiency curve for the fuel cell stack.
 
-        Args:
-            rated_h2_consumed (float): rated hydrogen consumption in kg/time step
-            rated_I_stack (float): rated stack current
-            rated_power_production (float): rated power production in kWh
-            n_cells (int): number of cells in the stack
-            n_stacks (int): number of stacks in the system
+    #     Args:
+    #         rated_h2_consumed (float): rated hydrogen consumption in kg/time step
+    #         rated_I_stack (float): rated stack current
+    #         rated_power_production (float): rated power production in kWh
+    #         n_cells (int): number of cells in the stack
+    #         n_stacks (int): number of stacks in the system
 
-        Returns:
-            None
-        Creates an entry in the stack_info dictionary with the BOL efficiency curve information.
-        """
+    #     Returns:
+    #         None
+    #     Creates an entry in the stack_info dictionary with the BOL efficiency curve information.
+    #     """
 
-        # Calculate the stack current and voltage based on the rated power production
-        stack_I, JV_curve = self.calc_current(
-            rated_power_production * 1000, self.cell_active_area, n_cells, n_stacks
-        )
-        stack_J = stack_I / self.cell_active_area
-        stack_V = JV_curve(stack_J)
+    #     # Calculate the stack current and voltage based on the rated power production
+    #     stack_I, JV_curve = self.calc_current(
+    #         rated_power_production * 1000, self.cell_active_area, n_cells, n_stacks
+    #     )
+    #     stack_J = stack_I / self.cell_active_area
+    #     stack_V = JV_curve(stack_J)
 
-        # Calculate the efficiency in kg of H2 consumed per kWh of power produced
-        kg_per_kWh = rated_h2_consumed / rated_power_production
+    #     # Calculate the efficiency in kg of H2 consumed per kWh of power produced
+    #     kg_per_kWh = rated_h2_consumed / rated_power_production
 
-        # Store the calculated efficiency in the stack info dictionary
-        data = {
-            "Power [kWh]": rated_power_production,
-            "Current": stack_I,
-            "Cell Voltage": stack_V,
-            "H2 Consumed": rated_h2_consumed,
-            "Efficiency [kg/kWh]": kg_per_kWh,
-        }
-        self.stack_info["BOL Efficiency Curve Info"] = data
+    #     # Store the calculated efficiency in the stack info dictionary
+    #     data = {
+    #         "Power [kWh]": rated_power_production,
+    #         "Current": stack_I,
+    #         "Cell Voltage": stack_V,
+    #         "H2 Consumed": rated_h2_consumed,
+    #         "Efficiency [kg/kWh]": kg_per_kWh,
+    #     }
+    #     self.stack_info["BOL Efficiency Curve Info"] = data
 
-    def calculate_eol_drops(self, eol_rated_eff_drop_percent, n_cells, n_stacks):
-        """
-        Calculate the voltage and current drops at the end of life (EOL) based on the
-        rated efficiency drop.
+    # def calculate_eol_drops(self, eol_rated_eff_drop_percent, n_cells, n_stacks):
+    #     """
+    #     Calculate the voltage and current drops at the end of life (EOL) based on the
+    #     rated efficiency drop.
 
-        Args:
-            eol_rated_eff_drop_percent (float): efficiency drop at EOL in percent
-            n_cells (int): number of cells in the stack
-            n_stacks (int): number of stacks in the system
+    #     Args:
+    #         eol_rated_eff_drop_percent (float): efficiency drop at EOL in percent
+    #         n_cells (int): number of cells in the stack
+    #         n_stacks (int): number of stacks in the system
 
-        Returns:
-            tuple (float, float): voltage drop and current drop at EOL
-        """
-        # Calculate the voltage and current drops at EOL
-        rated_power = self.stack_info["BOL Efficiency Curve Info"]["Power [kWh]"]
-        rated_current = self.stack_info["BOL Efficiency Curve Info"]["Current"]
-        rated_voltage = self.stack_info["BOL Efficiency Curve Info"]["Cell Voltage"]
-        rated_h2_consumed = self.stack_info["BOL Efficiency Curve Info"]["H2 Consumed"]
-        bol_eff_kg_per_kWh = self.stack_info["BOL Efficiency Curve Info"]["Efficiency [kg/kWh]"]
-        # Calculate the EOL efficiency from the BOL efficiency and the rated efficiency drop
-        eol_eff_kg_per_kWh = bol_eff_kg_per_kWh * (1 - eol_rated_eff_drop_percent / 100)
-        # Apply the EOL efficiency to calculate the consumed hydrogen at EOL
-        eol_h2_consumed = (
-            eol_eff_kg_per_kWh * rated_power
-        )  # assuming rated_power is in kWh and eol_eff_kg_per_kWh is in kg/kWh
-        # Calculate the total current and voltage at EOL based on the consumed hydrogen
-        #   and rated power
-        I_tot_eol = rated_current * (rated_h2_consumed / eol_h2_consumed)
-        v_tot_eol = (rated_power * 1000) / (I_tot_eol * n_stacks * n_cells)
-        # Find the voltage and current difference at EOL from the rated values
-        v_d_eol = v_tot_eol - rated_voltage  # Note: voltage drops, so this should be negative
-        i_d_eol = I_tot_eol - rated_current
+    #     Returns:
+    #         tuple (float, float): voltage drop and current drop at EOL
+    #     """
+    #     # Calculate the voltage and current drops at EOL
+    #     rated_power = self.stack_info["BOL Efficiency Curve Info"]["Power [kWh]"]
+    #     rated_current = self.stack_info["BOL Efficiency Curve Info"]["Current"]
+    #     rated_voltage = self.stack_info["BOL Efficiency Curve Info"]["Cell Voltage"]
+    #     rated_h2_consumed = self.stack_info["BOL Efficiency Curve Info"]["H2 Consumed"]
+    #     bol_eff_kg_per_kWh = self.stack_info["BOL Efficiency Curve Info"]["Efficiency [kg/kWh]"]
+    #     # Calculate the EOL efficiency from the BOL efficiency and the rated efficiency drop
+    #     eol_eff_kg_per_kWh = bol_eff_kg_per_kWh * (1 - eol_rated_eff_drop_percent / 100)
+    #     # Apply the EOL efficiency to calculate the consumed hydrogen at EOL
+    #     eol_h2_consumed = (
+    #         eol_eff_kg_per_kWh * rated_power
+    #     )  # assuming rated_power is in kWh and eol_eff_kg_per_kWh is in kg/kWh
+    #     # Calculate the total current and voltage at EOL based on the consumed hydrogen
+    #     #   and rated power
+    #     I_tot_eol = rated_current * (rated_h2_consumed / eol_h2_consumed)
+    #     v_tot_eol = (rated_power * 1000) / (I_tot_eol * n_stacks * n_cells)
+    #     # Find the voltage and current difference at EOL from the rated values
+    #     v_d_eol = v_tot_eol - rated_voltage  # Note: voltage drops, so this should be negative
+    #     i_d_eol = I_tot_eol - rated_current
 
-        return v_d_eol, i_d_eol
+    #     return v_d_eol, i_d_eol
 
-    def current_efficiency_adjustment_for_degradation(
-        self, I_in, I_stack_from_h2, I_stack_from_o2, V_bol, V_deg
-    ):
-        """
-        Adjust the input current based on the voltage degradation.
+    # def current_efficiency_adjustment_for_degradation(
+    #     self, I_in, I_stack_from_h2, I_stack_from_o2, V_bol, V_deg
+    # ):
+    #     """
+    #     Adjust the input current based on the voltage degradation.
 
-        Args:
-            I_in (np.ndarray): input current
-            I_stack_from_h2 (np.ndarray): max current allowed from hydrogen supply
-            I_stack_from_o2 (np.ndarray): max current allowed from oxygen supply
-            V_bol (np.ndarray): voltage at beginning of life
-            V_deg (np.ndarray): degraded voltage
+    #     Args:
+    #         I_in (np.ndarray): input current
+    #         I_stack_from_h2 (np.ndarray): max current allowed from hydrogen supply
+    #         I_stack_from_o2 (np.ndarray): max current allowed from oxygen supply
+    #         V_bol (np.ndarray): voltage at beginning of life
+    #         V_deg (np.ndarray): degraded voltage
 
-        Returns:
-            np.ndarray: adjusted current
-        """
-        # Adjust current with an efficiency factor based on voltage degradation
-        V_ratio = V_deg / V_bol
-        I_adj = I_in / V_ratio
-        # Ensure the adjusted current does not exceed the max allowed from H2 and O2
-        I_adj = np.minimum.reduce([I_adj, I_stack_from_h2, I_stack_from_o2])
-        return I_adj
+    #     Returns:
+    #         np.ndarray: adjusted current
+    #     """
+    #     # Adjust current with an efficiency factor based on voltage degradation
+    #     V_ratio = V_deg / V_bol
+    #     I_adj = I_in / V_ratio
+    #     # Ensure the adjusted current does not exceed the max allowed from H2 and O2
+    #     I_adj = np.minimum.reduce([I_adj, I_stack_from_h2, I_stack_from_o2])
+    #     return I_adj
 
-    def calculate_degradation(self, degradation_penalty, voltage_signal):
-        """
-        Calculate the voltage degradation over time based on the degradation penalty.
+    # def calculate_degradation(self, degradation_penalty, voltage_signal):
+    #     """
+    #     Calculate the voltage degradation over time based on the degradation penalty.
 
-        Args:
-            degradation_penalty (float): degradation rate per timestep
-            voltage_signal (np.ndarray): voltage signal over time
+    #     Args:
+    #         degradation_penalty (float): degradation rate per timestep
+    #         voltage_signal (np.ndarray): voltage signal over time
 
-        Returns:
-            tuple (np.ndarray, np.ndarray): voltage degradation and number of operating timesteps
-        """
+    #     Returns:
+    #         tuple (np.ndarray, np.ndarray): voltage degradation and number of operating timesteps
+    #     """
 
-        # calculate the number of hours the system is operating
-        on_off_status = np.where(voltage_signal > 0, 1, 0)
-        # calculate the uptime degradation
-        V_deg_uptime = np.cumsum(voltage_signal*on_off_status*degradation_penalty*self.dt)[:-1]
-        V_deg = np.concat([np.zeros(1), V_deg_uptime]) # no degradation at hour 0
-        voltage_signal_deg = (voltage_signal*on_off_status) - V_deg
+    #     # calculate the number of hours the system is operating
+    #     on_off_status = np.where(voltage_signal > 0, 1, 0)
+    #     # calculate the uptime degradation
+    #     V_deg_uptime = np.cumsum(voltage_signal*on_off_status*degradation_penalty*self.dt)[:-1]
+    #     V_deg = np.concat([np.zeros(1), V_deg_uptime]) # no degradation at hour 0
+    #     voltage_signal_deg = (voltage_signal*on_off_status) - V_deg
 
-        return voltage_signal_deg, np.sum(on_off_status)
-        []
+    #     return voltage_signal_deg, np.sum(on_off_status)
+    #     []
 
-        # # Apply degradation based on the degradation rate
-        # voltage_degradation = np.zeros(self.n_timesteps)
-        # if degradation_penalty == 0:
-        #     return voltage_degradation, None
-        # fc_operating = voltage_signal != 0
-        # n_operating = np.cumsum(fc_operating) - 1
-        # # TODO: what units is degradation_penalty in? Is it per timestep or per hour?
-        # voltage_degradation = np.where(
-        #     fc_operating, voltage_signal - (degradation_penalty * n_operating), 0.0
-        # )
-        # # Find the difference between the original voltage and the degraded voltage
-        # v_diff = voltage_signal - voltage_degradation
-        # return v_diff, n_operating
+    #     # # Apply degradation based on the degradation rate
+    #     # voltage_degradation = np.zeros(self.n_timesteps)
+    #     # if degradation_penalty == 0:
+    #     #     return voltage_degradation, None
+    #     # fc_operating = voltage_signal != 0
+    #     # n_operating = np.cumsum(fc_operating) - 1
+    #     # # TODO: what units is degradation_penalty in? Is it per timestep or per hour?
+    #     # voltage_degradation = np.where(
+    #     #     fc_operating, voltage_signal - (degradation_penalty * n_operating), 0.0
+    #     # )
+    #     # # Find the difference between the original voltage and the degraded voltage
+    #     # v_diff = voltage_signal - voltage_degradation
+    #     # return v_diff, n_operating
 
-    def calc_stack_replacement_info(self, deg_signal):
-        """Stack life optimistic estimate based on rated efficiency
-        Args:
-            deg_signal (np.ndarray): degradation signal over time
+    # def calc_stack_replacement_info(self, deg_signal):
+    #     """Stack life optimistic estimate based on rated efficiency
+    #     Args:
+    #         deg_signal (np.ndarray): degradation signal over time
 
-        Returns:
-            tuple (float, float): time until replacement based on existence and operation
+    #     Returns:
+    #         tuple (float, float): time until replacement based on existence and operation
 
-        """
-        # [V] degradation at end of simulation
-        d_sim = -deg_signal[-1]
+    #     """
+    #     # [V] degradation at end of simulation
+    #     d_sim = -deg_signal[-1]
 
-        # fraction of life that has been "spent" during simulation
-        frac_of_life_used = d_sim / self.eol_voltage_drop
+    #     # fraction of life that has been "spent" during simulation
+    #     frac_of_life_used = d_sim / self.eol_voltage_drop
 
-        print("Fraction of life used: ", frac_of_life_used)
-        print("Degradation signal at end of simulation: ", d_sim)
-        print("EOL voltage drop: ", self.eol_voltage_drop)
-        # number of hours simulated
-        sim_time_dt = len(deg_signal)
-        # number of hours operating (not always equal to simulation time)
-        # bases eol on the number of timesteps where the fuel cell was active
-        operational_time_dt = self.n_operating[-1] + 1
+    #     print("Fraction of life used: ", frac_of_life_used)
+    #     print("Degradation signal at end of simulation: ", d_sim)
+    #     print("EOL voltage drop: ", self.eol_voltage_drop)
+    #     # number of hours simulated
+    #     sim_time_dt = len(deg_signal)
+    #     # number of hours operating (not always equal to simulation time)
+    #     # bases eol on the number of timesteps where the fuel cell was active
+    #     operational_time_dt = self.n_operating[-1] + 1
 
-        # time between replacement [hrs] based on number of hours operating
-        t_eod_operation_based = (1 / frac_of_life_used) * operational_time_dt  # [hrs]
-        # time between replacement [hrs] based on simulation length
-        t_eod_existance_based = (1 / frac_of_life_used) * sim_time_dt
-        # CF shouldn't be different
-        # just report out one capacity factor
-        self.frac_of_life_used = frac_of_life_used
-        self.percent_of_sim_operating = operational_time_dt / sim_time_dt
+    #     # time between replacement [hrs] based on number of hours operating
+    #     t_eod_operation_based = (1 / frac_of_life_used) * operational_time_dt  # [hrs]
+    #     # time between replacement [hrs] based on simulation length
+    #     t_eod_existance_based = (1 / frac_of_life_used) * sim_time_dt
+    #     # CF shouldn't be different
+    #     # just report out one capacity factor
+    #     self.frac_of_life_used = frac_of_life_used
+    #     self.percent_of_sim_operating = operational_time_dt / sim_time_dt
 
-        print("Time until replacement (operation based): ", t_eod_operation_based)
-        print("Time until replacement (existence based): ", t_eod_existance_based)
+    #     print("Time until replacement (operation based): ", t_eod_operation_based)
+    #     print("Time until replacement (existence based): ", t_eod_existance_based)
 
-        return t_eod_existance_based, t_eod_operation_based
+    #     return t_eod_existance_based, t_eod_operation_based
 
     def calc_current(self, system_power_reference, cell_area, n_cells, n_stacks):
         """_summary_
