@@ -226,6 +226,15 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
     #     return eol_degradation
 
     def calc_eol_degradation_voltage(self):
+        """Calculate the degradation cell voltage (:math:`d_{eol}`) that represents
+        end-of-life and requires a system replacement :math:`V_{cell} = V_{cell,bol} - d_{eol}`.
+        The end-of-life degradation voltage is measured from the rated and un-degraded cell voltage
+        (:math:`V_{cell,bol}`). End-of-life is defined as the change in efficiency measured
+        from rated operation (represented with the config attribute :py:attr:`eol_eff_percent_loss`)
+
+        Returns:
+            float: end-of-life degradation voltage in V/cell
+        """
         eol_efficiency_ratio = self.config.eol_eff_percent_loss / 100
         n_h2 = 2
 
@@ -250,6 +259,12 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         return eol_degradation
 
     def calc_steady_degradation_rate(self):
+        """Calculate the steady degradation so that the system would reach end-of-life after
+        it's been operated at rated power for :py:attr`uptime_hours_until_eol` hours.
+
+        Returns:
+            float: steady degradation rate as a ratio of the un-degraded cell voltage per timestep.
+        """
         eol_degradation = self.calc_eol_degradation_voltage()
         steady_deg_rate = eol_degradation / (
             self.V_curve[-1] * self.config.uptime_hours_until_eol * 3600
@@ -258,12 +273,48 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         return steady_deg_rate
 
     def estimate_lifetime_performance(self, cell_voltage_nominal, I_from_inputs, I_stack):
+        """Estimate the lifetime performance including degradation impacts.
+        As the fuel cell degrades the voltage decreases. The maintain the same electricity
+        production as the undegraded system, the fuel cell can consume more hydrogen and oxygen
+        (represented with increased current) **if there is enough available**. If there is
+        not enough hydrogen and oxygen to prevent power losses, the electricity production
+        is reduced. This method does the following:
+
+        1. Tile the input cell voltage and stack currents to represent the entire plant life
+        2. Calculate the up-time degradation voltage and indices where it reaches end-of-life
+        3. Create the replacement schedule (number of replacements per year of the plant life)
+        4. Adjust the degradation voltage to represent degradation resetting after a replacement
+        5. Calculate the degradation-adjusted stack current
+        6. Calculate the average number of hours between replacements
+
+        Args:
+            cell_voltage_nominal (np.ndarray): nominal cell voltage (without degradation)
+                of length :py:attr:`n_timesteps` in V/cell
+            I_from_inputs (np.ndarray): stack current based on the available hydrogen and
+                oxygen and has a length of :py:attr:`n_timesteps` and in units of Amps
+            I_stack (np.ndarray): stack current based on the available hydrogen, oxygen,
+                and the electricity command. Has a length of :py:attr:`n_timesteps` and
+                in units of Amps
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray, float]: 4 element tuple containing
+
+            - **I_per_year** (_np.ndarray_): 2D-array of the stack current in Amps,
+                each row contains timeseries information for a year.
+            - **V_per_year** (_np.ndarray_): : 2D-array of the cell voltage in V/cell,
+                each row contains timeseries information for a year.
+            - **replacement_schedule** (_np.ndarray_): array of length :py:attr:`plant_life`
+                that includes the number of system replacements in that year
+            - **replacement_period_hrs** (_float_): average number of hours between replacements.
+        """
+        # 1. Tile the input cell voltage and stack currents to represent the entire plant life
+        # Calculate the number of simulations/timesteps required to represent the lifetime
         timesteps_per_hour = 3600 / self.dt
         timesteps_per_year = timesteps_per_hour * 8760
         timesteps_per_life = timesteps_per_year * self.plant_life
         n_simulations_per_life = timesteps_per_life / self.n_timesteps
 
-        # lifetime representation of the voltage signal
+        # Tile the input arrays to be the length of the plant lifetime
         voltage_signal = np.tile(cell_voltage_nominal, int(np.ceil(n_simulations_per_life)))[
             : int(timesteps_per_life)
         ]
@@ -273,81 +324,88 @@ class PEMH2FuelCellPerformanceModel(PerformanceModelBaseClass):
         current_available = np.tile(I_from_inputs, int(np.ceil(n_simulations_per_life)))[
             : int(timesteps_per_life)
         ]
-        nominal_power_per_cell = voltage_signal * current_signal
-        # nominal_power_from_inputs = voltage_signal*current_available
+        # Calculate the un-degraded power production per cell (P = IV)
+        nominal_power_per_cell = voltage_signal * current_signal  # W
 
-        # calculate the number of hours the system is operating
+        # 2. Calculate the up-time degradation voltage and indices where it reaches end-of-life
+        # Calculate the on/off status (1: on, 0: off)
         on_off_status = np.where(voltage_signal > 0, 1, 0)
-        # frac_life_operating = sum(on_off_status)/len(on_off_status)
 
-        # calculate the uptime degradation
+        # Calculate the degradation voltage in V/cell
         V_deg_uptime = np.cumsum(voltage_signal * on_off_status * self.steady_deg_rate * self.dt)[
             :-1
         ]
-        V_deg = np.concat([np.zeros(1), V_deg_uptime])  # no degradation at hour 0
+        # Shift the degradation profile so that no degradation is applied at hour 0
+        V_deg = np.concat([np.zeros(1), V_deg_uptime])
 
+        # Calculate the number of full replacements during the lifetime, using
+        # the degradation at the end of the lifetime (prior to be adjusted for replacements)
         n_replacements = int(V_deg[-1] / self.d_eol)
 
-        # timesteps with replacements
+        # Get the indices where replacements occur (V_deg >= replacement_number*d_eol)
         i_replacement = [
             int(np.argwhere((V_deg / self.d_eol) > i).flatten()[0])
             for i in range(1, n_replacements + 1)
         ]
-        if not bool(i_replacement):
-            return  # TODO: return values if no degradation
 
+        # NOTE: unsure if the rest of the function works if theres no replacements?
+        # if not bool(i_replacement):
+        #     return  # TODO: return values if no degradation
+
+        # 3. Create the replacement schedule (number of replacements per year of the plant life)
+        # Convert the replacement indices to years
         years_replaced = np.array(i_replacement) / timesteps_per_year
-        # round down because replaced in that year
+        # Round down because replacement occurs during the year
         years_with_replacements = np.floor(years_replaced)
-        # count the number of replacements per year (in case multiple replacements per year)
+        # Count the number of replacements per year
+        # (in case there are multiple replacements per year)
         yrs, n_reps = np.unique(years_with_replacements, return_counts=True)
+
+        # Build the replacement schedule
         replacement_schedule = np.zeros(self.plant_life)
         for y, n_rep in zip(yrs, n_reps):
             replacement_schedule[int(y)] = n_rep
 
+        # 4. Adjust the degradation voltage profile to represent replacements
+        # (degradation resets to near 0 after a replacement)
+
+        # Iterate through the replacements
         i_rep_start = [0, *i_replacement]
         i_rep_end = [*i_replacement, len(V_deg)]
 
         # simulate replacements
         V_deg_lifetime = np.zeros(len(V_deg))
         for i_start, i_end in zip(i_rep_start, i_rep_end):
+            # Subtract the degradation during the replacement from the following interval
             V_deg_lifetime[i_start:i_end] = V_deg[i_start:i_end] - V_deg[i_start]
 
-        # lifetime voltage (voltage decreases)
-        # voltage_signal_deg = (voltage_signal*on_off_status) - V_deg_lifetime
+        # 5. Calculate the degradation-adjusted stack current
+
+        # Calculate the total cell voltage (nominal - degradation)
+        # Voltage decreases as the system degrades
         voltage_signal_deg = (voltage_signal - V_deg_lifetime) * on_off_status
 
-        # current increases
+        # Re-calculate the 'nominal' stack current based on the degraded cell voltage
+        # (current increases with degradation)
         I_deg = np.where(voltage_signal_deg > 0, nominal_power_per_cell / voltage_signal_deg, 0)
 
-        # current increase is too much, not enough inputs, reduce power production
-        # i_power_loss = np.argwhere(I_deg>current_available).flatten()
-        # current increase is OK, increase consumption
-        # i_increased_consumption = np.argwhere(I_deg<=current_available).flatten()
-
-        # eff_mult = (V_init + V_deg) / V_init  # (1 + eff drop)
-        # I_deg = I_in / eff_mult
-
-        # when possible, increase consumption, otherwise reduce production
-        # I_deg_final = np.where(I_deg>current_available, I_deg_from_inputs, I_deg)
+        # When feedstock limited, current can't increase and degradation results in power losses
         I_deg_final = np.where(I_deg > current_available, current_available, I_deg)
-        # J_coefs = np.polyfit(self.V_curve, self.J_curve, 4)
-        # J_V_curve = np.poly1d(J_coefs)
-        # power_production = I_deg_final*voltage_signal_deg
-        # rated_cell_power_kW = (self.J_curve[-1]*self.cell_active_area*self.V_curve[-1])
 
+        # Get the indices where the year ends
         idx_year_end = np.arange(
             int(timesteps_per_year), int(timesteps_per_life), int(timesteps_per_year)
         )
-        # cell_power_final = I_deg_final*voltage_signal_deg
-        # power_per_year = np.split(cell_power_final, idx_year_end)
-        # np.array(power_per_year).sum(axis=1)
+
+        # Split the lifetime current and lifetime voltage signals so that they have a shape of
+        # (timesteps_per_year, plant_life)
         I_per_year = np.array(np.split(I_deg_final, idx_year_end))
         V_per_year = np.array(np.split(voltage_signal_deg, idx_year_end))
-        # P_cell_per_year = np.array(np.split(cell_power_final, idx_year_end))
 
+        # Get the average time between replacements
         average_n_timesteps_replaced = np.diff(i_replacement).mean()
-        # TODO: double check conversion from timesteps to hours
+
+        # Convert the time between replacements from dt to hours
         replacement_period_hrs = average_n_timesteps_replaced / timesteps_per_hour
 
         return I_per_year, V_per_year, replacement_schedule, replacement_period_hrs
